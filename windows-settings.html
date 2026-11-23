@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LX04 Windows 设置</title>
+<style>
+  :root { color-scheme:dark; font-family:system-ui,sans-serif; line-height:1.5; background:#0d141d; color:#eef3f9;
+    --panel-padding:24px; --control-height:44px; --panel-border:#344256;
+    overflow-y:scroll; }
+  body { width:min(calc(100% - 40px),760px); margin:40px auto 48px; }
+  h1 { margin:0; font-size:clamp(24px,4vw,32px); line-height:1.25; }
+  h2 { margin:0 0 16px; font-size:20px; line-height:1.4; }
+  main { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+  form,.conversation-panel { box-sizing:border-box; min-width:0; padding:var(--panel-padding);
+    background:#172230; border:1px solid var(--panel-border); border-radius:14px; }
+  label { display:block; margin:0; font-size:14px; color:#c6d4e5; }
+  input:not([type=checkbox]),select { display:block; width:100%; min-width:0; }
+  input:not([type=checkbox]),select,button { box-sizing:border-box; min-height:var(--control-height);
+    padding:8px 12px; border:1px solid #465a73; border-radius:7px; background:#0e1824; color:#fff; font:inherit; }
+  button { cursor:pointer; background:#21446c; }
+  button:disabled { opacity:.65; cursor:wait; }
+  button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid #a8cdf7; outline-offset:2px; }
+  button { transition:background-color 150ms ease-out,border-color 150ms ease-out; }
+  .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .voice-feedback { margin:12px 0 0; color:#bacbe0; overflow-wrap:anywhere; white-space:pre-wrap; }
+  .voice-feedback:empty,.setting-message:empty { margin:0; }
+  .voice-feedback:not(:empty) { padding:11px 12px; border-radius:7px; background:#202e40; }
+  .voice-feedback[data-tone="saved"],.voice-feedback[data-tone="pass"] { color:#b0efc8; background:#17352d; }
+  .voice-feedback[data-tone="error"] { color:#ffd0ca; background:#482b35; }
+  .voice-providers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .voice-providers button { display:flex; flex-direction:column; align-items:flex-start; min-width:0;
+    padding:16px; text-align:left;
+    border:1px solid #364760; border-radius:9px; background:#132030; }
+  .voice-providers button[aria-expanded="true"] { border-color:#85addd; background:#203751; }
+  .provider-name { display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px;
+    margin:0 0 8px; font-size:15px; font-weight:650; }
+  .card-chevron { width:7px; height:7px; flex:none; margin-right:2px; border:solid currentColor;
+    border-width:0 2px 2px 0; transform:rotate(45deg); }
+  [aria-expanded="true"] .card-chevron { transform:rotate(225deg); }
+  #model-details { display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden; transition:opacity 120ms ease-out;
+    transition-property:opacity,visibility; }
+  #model-details[data-open] { grid-template-rows:1fr; opacity:1; visibility:visible; }
+  .model-details-inner { min-height:0; overflow:hidden; }
+  .model-details { min-width:0; margin:16px 0 0; padding:16px; border:1px solid #344760; border-radius:9px; }
+  .model-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+  .model-fields input:not([type=checkbox]) { margin-top:4px; }
+  .check-label { display:flex; align-items:center; gap:8px; min-height:28px; }
+  #voice-fields .actions { margin-top:12px; }
+  .model-details legend { padding:0 6px; font-weight:650; }
+  .model-details p { overflow-wrap:anywhere; }
+  #codex-details p { margin:8px 0 0; color:#c6d4e5; }
+  #preview:not([hidden]) { display:block; max-width:100%; margin-top:12px; }
+  .model-details h3,.voice-history h3 { margin:0; font-size:16px; }
+  .binding-badge { display:inline-block; padding:3px 7px; border-radius:6px; background:#263348; color:#d0ddec; font-size:12px; }
+  .binding-badge[data-state="verified"] { background:#183d31; color:#b0efc8; }
+  .binding-badge[data-state="saved"] { background:#453923; color:#ffe4aa; }
+  .binding-badge[data-state="failed"] { background:#512d38; color:#ffd0ca; }
+  .binding-details { display:block; margin:8px 0 0; color:#b5c6db; font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
+  .voice-history,.display-rotation { margin-top:20px; padding-top:16px; border-top:1px solid var(--panel-border); }
+  .voice-history ol { margin:0; padding:0; list-style:none; }
+  .voice-history li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px;
+    padding:7px 0; color:#c6d4e5; font-size:14px; }
+  .voice-history time { color:#a9bcd5; font-variant-numeric:tabular-nums; }
+  .voice-history li + li { border-top:1px solid #2a3a50; }
+  #binding-empty { margin:0; color:#a9bcd5; font-size:14px; }
+  .conversation-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .conversation-heading h2 { margin:0; }
+  .conversation-heading button { background:#1e344b; }
+  #conversation-refresh { display:inline-flex; align-items:center; gap:7px; }
+  #conversation-refresh[aria-disabled="true"],.remote-pages [data-pending="true"] { cursor:progress; }
+  #conversation-refresh[data-state="done"] { border-color:#5c9b80; color:#b0efc8; background:#183d31; }
+  #conversation-refresh[data-state="error"] { border-color:#9b5c6d; color:#ffd0ca; background:#512d38; }
+  .refresh-icon,.remote-icon { display:inline-grid; width:1em; height:1em; place-items:center; line-height:1; }
+  #conversation-list details { border:1px solid #344760; border-radius:9px; background:#132030; }
+  #conversation-list details + details { margin-top:8px; }
+  #conversation-list summary { padding:10px 12px; cursor:pointer; }
+  .conversation-meta { color:#abc0d7; font-size:13px; overflow-wrap:anywhere; }
+  .conversation-question-preview { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px; }
+  #conversation-list details[open] .conversation-question-preview { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .conversation-turn { padding:10px 12px 12px; border-top:1px solid #344760; }
+  .conversation-turn p { margin:0; color:#ecf3fa; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; }
+  .conversation-turn b { display:block; margin-bottom:3px; color:#afc5de; font-size:13px; }
+  .remote-pages { display:flex; flex-wrap:wrap; gap:8px; }
+  .remote-pages button { display:inline-flex; align-items:center; gap:8px; background:#1e344b; }
+  .remote-pages [aria-pressed="true"] { background:#32639c; border-color:#8bb7e8; }
+  .remote-pages button:disabled { opacity:1; color:#8899ad; background:#172230; border-color:#3b4c60;
+    cursor:not-allowed; }
+  .remote-icon { position:relative; }
+  .remote-check { opacity:0; color:#e5f3ff; transition:opacity 120ms ease-out; }
+  [aria-pressed="true"] .remote-check { opacity:1; }
+  [data-pending="true"] .remote-check { opacity:0; }
+  [data-pending="true"] .remote-icon::after { content:""; position:absolute; inset:2px; box-sizing:border-box;
+    border:2px solid currentColor; border-right-color:transparent; border-radius:50%; }
+  .setting-message { margin:8px 0 0; color:#bacbe0; font-size:14px; }
+  #binding-retention:not(:empty),#conversation-status:not(:last-child) { margin-bottom:12px; }
+  .page-list { list-style:none; padding:0; margin:0; }
+  .page-list li { display:grid; grid-template-columns:minmax(0,1fr) minmax(126px,1fr) minmax(132px,1fr) auto;
+    gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--panel-border); }
+  .page-list li:first-child { padding-top:0; }
+  .page-name { overflow-wrap:anywhere; }
+  .page-name .binding-details { margin-top:2px; }
+  .page-list .seconds { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; }
+  .page-list select,.page-list .seconds input { font-size:14px; }
+  .page-list button { width:var(--control-height); padding:0; background:#0e1824; }
+  .page-moves { display:flex; gap:8px; }
+  .policy { margin:16px 0; }
+  .policy-row { display:grid; grid-template-columns:minmax(0,1fr) 76px; align-items:center; gap:12px;
+    min-height:48px; padding:4px 0; border-bottom:1px solid var(--panel-border); }
+  .policy-row input[type=checkbox] { justify-self:center; }
+  .policy-row input[type=number] { text-align:center; }
+  .settings-footer { margin:0; padding-inline:var(--panel-padding); font-size:14px; }
+  @media (forced-colors:none) {
+    .policy input[type=checkbox],#autoplay { appearance:none; box-sizing:border-box; width:18px; height:18px;
+      display:inline-grid; place-items:center; flex:none; margin:0;
+      border:1px solid #7891ae; border-radius:4px; background:#0e1824; cursor:pointer;
+      transition:background-color 150ms ease-out,border-color 150ms ease-out; }
+    .policy input[type=checkbox]:checked,#autoplay:checked { background:#32639c; border-color:#9bc6f6; }
+    .policy input[type=checkbox]::before,#autoplay::before { content:""; width:8px; height:4px; margin-top:-2px;
+      border:solid #fff; border-width:0 0 2px 2px; transform:rotate(-45deg); opacity:0;
+      transition:opacity 120ms ease-out; }
+    .policy input[type=checkbox]:checked::before,#autoplay:checked::before { opacity:1; }
+  }
+  @media (hover:hover) {
+    .remote-pages button:not(:disabled):not([aria-pressed="true"]):hover,.voice-providers button:not(:disabled):not([aria-expanded="true"]):hover,
+    #conversation-refresh:not(:disabled):not([data-state]):hover { background:#203751; border-color:#6a91be; }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+      #conversation-list details { interpolate-size:allow-keywords; }
+      #conversation-list details::details-content {
+        height:0; opacity:0; overflow:clip;
+        transition:height 240ms cubic-bezier(.2,0,0,1),opacity 180ms ease-out,content-visibility 240ms allow-discrete;
+      }
+      #conversation-list details[open]::details-content { height:auto; opacity:1; }
+    }
+    #model-details { transition:grid-template-rows 150ms ease-out,opacity 120ms ease-out,visibility 150ms; }
+    #model-details[data-open] { transition:grid-template-rows 220ms cubic-bezier(.2,0,0,1),opacity 180ms ease-out,visibility 0s; }
+    .card-chevron { transition:transform 150ms ease-out; }
+    .voice-providers button,.remote-pages button,#conversation-refresh {
+      transition:scale 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out; }
+    .voice-providers button:not(:disabled):active,.remote-pages button:not(:disabled):active,
+    #conversation-refresh:not([aria-disabled="true"]):active { scale:.96; }
+    [data-pending="true"] .remote-icon::after,#conversation-refresh[data-state="loading"] .refresh-icon {
+      animation:settings-spin 760ms linear infinite; }
+    @keyframes settings-spin { to { transform:rotate(360deg); } }
+  }
+  @media(max-width:620px) {
+    :root { --panel-padding:16px; }
+    body { width:calc(100% - 24px); margin-top:24px; }
+    .page-list li { grid-template-columns:minmax(0,1fr) minmax(54px,76px) auto; gap:8px; align-items:end; }
+    .page-list .page-name { grid-column:1/-1; }
+    .page-list .seconds { grid-template-columns:minmax(0,1fr); gap:4px; }
+    .page-list select,.page-list .seconds input { padding-inline:6px; }
+  }
+  @media(max-width:440px) {
+    .voice-providers,.model-fields { grid-template-columns:minmax(0,1fr); }
+  }
+  a { color:#a8cdf7; }
+</style>
+<main>
+  <h1>LX04 Windows 设置</h1>
+  <form id="display-config">
+    <h2>实时遥控切页</h2>
+    <div id="remote-pages" class="remote-pages" aria-label="切换到已启用的页面"></div>
+    <p id="focus-result" class="setting-message" role="status">正在读取显示设置…</p>
+    <section class="display-rotation" aria-labelledby="rotation-title">
+      <h2 id="rotation-title">页面与轮播</h2>
+      <ol id="display-pages" class="page-list"></ol>
+      <div class="policy">
+        <label class="policy-row"><span>自动轮播</span><input type="checkbox" id="display-rotate"></label>
+        <label class="policy-row"><span>新任务或模型请求开始时切到对应页面</span><input type="checkbox" id="display-follow"></label>
+        <label class="policy-row" title="AI 页面连续 1 分钟无变化时返回 Windows 性能页">
+          <span>自动切回系统界面</span><input type="checkbox" id="display-auto-return" checked>
+        </label>
+        <label class="policy-row"><span>手动切页后暂停轮播（秒）</span>
+          <input type="number" id="display-hold" min="0" max="3600" step="1" required>
+        </label>
+      </div>
+      <button id="display-save" type="submit" disabled>保存显示设置</button>
+      <p id="display-result" class="setting-message" role="status"></p>
+    </section>
+  </form>
+  <form id="config">
+    <h2>语音与模型</h2>
+    <div id="voice-providers" class="voice-providers" aria-label="API Key 绑定状态"></div>
+    <div id="model-details" inert aria-hidden="true">
+      <div class="model-details-inner">
+        <fieldset id="voice-fields" class="model-details" hidden>
+          <legend id="model-title"></legend>
+          <div class="model-fields">
+            <label>模型 ID <input id="model" maxlength="160" autocomplete="off"></label>
+            <label>API Key <input id="key" type="password" maxlength="512" autocomplete="off"></label>
+          </div>
+          <label class="check-label"><input id="autoplay" type="checkbox">自动朗读回复</label>
+          <div class="actions"><button type="submit">保存并切换</button><button id="test" type="button">测试对话</button></div>
+          <p id="result" class="voice-feedback" role="status"></p>
+          <audio id="preview" hidden controls></audio>
+        </fieldset>
+        <section id="codex-details" class="model-details" hidden aria-labelledby="codex-title">
+          <h3 id="codex-title">ChatGPT / Codex 链路</h3>
+          <p id="codex-route"></p>
+          <p id="codex-session"></p>
+          <p>此卡片用于显示 Codex 用量和任务。语音对话使用标记为「当前语音」的服务。</p>
+        </section>
+      </div>
+    </div>
+    <p id="model-load" class="setting-message" role="status">正在读取配置…</p>
+    <section class="voice-history" aria-labelledby="binding-history-title">
+      <h3 id="binding-history-title">最近绑定记录</h3>
+      <p id="binding-retention" class="setting-message"></p>
+      <p id="binding-empty">还没有保存或测试记录。</p>
+      <ol id="binding-history"></ol>
+    </section>
+  </form>
+  <section class="conversation-panel" aria-labelledby="conversation-title">
+    <div class="conversation-heading">
+      <h2 id="conversation-title">最近对话</h2>
+      <button type="button" id="conversation-refresh"><span class="refresh-icon" aria-hidden="true">↻</span><span>刷新</span></button>
+    </div>
+    <p id="conversation-status" class="setting-message" role="status">正在读取最近对话…</p>
+    <div id="conversation-list"></div>
+  </section>
+  <p class="settings-footer"><a href="http://127.0.0.1:8477/">打开状态屏</a></p>
+</main>
+<script src="/windows-display-settings.js" defer></script>
+<script src="/windows-voice-settings.js" defer></script>
+</html>

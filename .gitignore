@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+/.workbuddy/
+
+# 本地下载的依赖和参考仓库
+/vendor/
+
+# 本机运行数据与设备产物
+.env
+.env.*
+*.log
+*.jsonl
+*.sqlite*
+*.dpapi
+*.apk
+*.jks
+*.keystore
+lan.json
+
+# 本地版运行素材，公开分发范围见 THIRD_PARTY_NOTICES.md
+/display/*.jpg
+/display/*.mp4
+/display/*.woff2
+/display/ai-mascots/codex-actions/
+/display/ai-mascots/claude.webp
+/display/ai-mascots/deepseek.webp

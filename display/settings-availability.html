@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LX04 页面数据检查</title>
+<script>
+  const settingsOrigin = 'http://127.0.0.1:8478';
+  async function reportAvailability() {
+    try {
+      const response = await fetch('/api/status', {cache:'no-store'});
+      if (!response.ok) return;
+      const status = await response.json();
+      const codex = status.agents.codex;
+      const usage = status.model_usage;
+      const deepseek = usage.deepseek;
+      parent.postMessage({type:'lx04-page-availability', pages:{
+        sys:true,
+        codex:!!(codex.usage || codex.tasks.length),
+        claude:!!(usage.claude || usage.claude_tasks.length),
+        deepseek:!!((deepseek.accounts || []).length || deepseek.tasks.length || deepseek.last_exchange)
+      }}, settingsOrigin);
+    } catch (_) {
+      parent.postMessage({type:'lx04-page-availability', pages:{sys:true}}, settingsOrigin);
+    }
+  }
+  if (parent !== window && document.referrer && new URL(document.referrer).origin === settingsOrigin) {
+    reportAvailability();
+    setInterval(reportAvailability, 5000);
+  }
+</script>

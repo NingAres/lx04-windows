@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 DISPLAY_FILE = Path(os.environ["LOCALAPPDATA"]) / "LX04-Windows" / "display-settings.json"
-PAGE_IDS = ("codex", "claude", "deepseek", "sys")
+PAGE_IDS = ("codex", "claude", "deepseek", "sys", "media")
 DEFAULTS = {
     "pages": [{"id": key, "visibility": "on" if key == "sys" else "auto", "dwell": 60}
               for key in PAGE_IDS],
@@ -27,7 +27,7 @@ MODEL_REQUEST_TTL = 60
 
 
 def model_requested(provider):
-    if provider not in PAGE_IDS or provider == "sys":
+    if provider not in ("codex", "claude", "deepseek"):
         return
     with _lock:
         if not _config["follow_working"]:
@@ -76,7 +76,10 @@ def validate(data):
 def load():
     global _config
     try:
-        saved = validate(json.loads(DISPLAY_FILE.read_text(encoding="utf-8")))
+        data = json.loads(DISPLAY_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("pages"), list) and len(data["pages"]) == len(PAGE_IDS) - 1:
+            data["pages"].append(copy.deepcopy(DEFAULTS["pages"][-1]))
+        saved = validate(data)
     except (OSError, ValueError):
         return
     with _lock:

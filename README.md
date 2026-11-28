@@ -11,6 +11,7 @@
 - **LX04 锁屏和按键**。状态屏支持横滑循环切页、双击返回原生主页、可选圆圈键转接。两分钟无交互降低背光，熄屏跟随小米原生夜间模式。[设备端行为和恢复](android-lockscreen/README.md)
 - **小爱同学语音增强**。保留原生唤醒、识别和播报，增加「问一下 DeepSeek」和「查一下」语音指令。匹配到小爱答不上来的回复时，可以询问用户是否交给 DeepSeek 或搜索。配对局域网可同步最近问答和通知 Windows 跟随切页。这是独立的设备端实验。[语音用法与复刻条件](docs/小爱同学语音.md)
 - **Windows 预览与设置**。提供 Windows 性能、本机 Codex 状态和额度、DeepSeek 用量及近期对话。设置页可遥控切页、编排轮播、跟随新任务或模型请求，以及在 AI 页连续 1 分钟无变化时切回 Windows 性能页。[Windows 数据来源](docs/方案与数据来源.md)
+- **Windows 媒体**。开始播放时可在 LX04 自动打开播放页。音箱可切换来源、触屏控制和查看同步歌词。小爱语音优先使用可用的 Windows Apple Music，Windows 不可达时交回原生音乐。[播放与歌词说明](docs/Windows%20媒体控制方案.md)
 - **Q 版人物**使用本项目加工的待机图和点击动画。分享目录收录已有明确来源的素材及署名。[人物素材出处](display/ai-mascots/ATTRIBUTION.md)
 
 ## 兼容范围
@@ -40,6 +41,12 @@ Codex 展示图截自开发机正在运行的 Windows 状态页，保留当时�
 | ![Codex 分屏](docs/images/codex.png) | ![DeepSeek 分屏](docs/images/deepseek.png) |
 | **Windows 性能** | **Claude 界面预览（接口尚未测试）** |
 | ![Windows 性能分屏](docs/images/windows-performance.png) | ![Claude 界面预览](docs/images/claude-preview.png) |
+
+### Windows 媒体
+
+![LX04 正在播放分屏演示](docs/images/windows-media-player.png)
+
+[播放来源、歌词截图与更新步骤](docs/Windows%20媒体控制方案.md)
 
 ### Windows 设置页
 

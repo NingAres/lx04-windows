@@ -6,7 +6,7 @@
   html, body { cursor:auto; }
   .page.c,.page.f,.page.b,.dots { display:none; }
   #windows-nav { position:fixed; z-index:6; top:441px; left:0; width:800px; text-align:center; }
-  #windows-nav[hidden] { display:none; }
+  #windows-nav[hidden],#windows-nav [hidden] { display:none; }
   #windows-nav button,#windows-nav select {
     color:#d9e4ef; background:#101923; border:1px solid #465469; border-radius:8px;
     font:inherit; padding:5px 11px; margin:0 3px; cursor:pointer; font-size:14px;
@@ -164,6 +164,7 @@
     <option value="codex">Codex</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option>
   </select>
   <button type="button" data-page="sys">Windows 性能</button>
+  <button type="button" data-page="media">正在播放</button>
   <button type="button" id="screen-voice">说话</button>
 </nav>
 <p id="windows-empty" hidden>暂无可显示的页面，请在 Windows 设置中调整。</p>

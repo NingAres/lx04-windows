@@ -5,6 +5,7 @@
   const empty = document.getElementById('windows-empty');
   const aiNav = nav.querySelector('[data-page="codex"]');
   const sysNav = nav.querySelector('[data-page="sys"]');
+  const mediaNav = nav.querySelector('[data-page="media"]');
   const button = document.getElementById('screen-voice');
   const status = document.getElementById('screen-voice-status');
   const audio = document.getElementById('screen-audio');
@@ -287,27 +288,40 @@
   const slideWidth = 800;
   const slideMs = 300;
   const slideTransition = 'transform ' + slideMs + 'ms cubic-bezier(.22,.68,.25,1)';
+  const mediaViews = ['media-sources', 'media', 'media-lyrics'];
   let slide = null;
+  let lastPlayingId;
   deck.classList.add('windows-slides');
 
+  function configuredPage(id) {
+    return mediaViews.indexOf(id) >= 0 ? 'media' : id;
+  }
+
   function paintPage(id) {
-    if (id === 'sys') stopMascotAction();
-    if (id !== 'sys') {
+    const base = configuredPage(id);
+    const ai = base !== 'sys' && base !== 'media';
+    if (!ai) stopMascotAction();
+    if (ai) {
       picker.value = id;
       if (latest) renderUsage(latest);
     }
-    show(id === 'sys' ? 'sys' : 'codex');
-    if (id !== 'sys') prepareMascotAction();
+    if (base === 'media' && window.showWindowsMediaView) window.showWindowsMediaView(id);
+    show(ai ? 'codex' : base);
+    if (ai) prepareMascotAction();
   }
 
   function markPage(id, holdMs) {
+    const changed = screenPage !== id;
     screenPage = id;
     shownAt = Date.now();
     holdUntil = shownAt + (holdMs || 0);
     aiContent = undefined;
     aiLastChangedAt = shownAt;
-    aiNav.setAttribute('aria-pressed', String(id !== 'sys'));
+    const media = configuredPage(id) === 'media';
+    aiNav.setAttribute('aria-pressed', String(id !== 'sys' && !media));
     sysNav.setAttribute('aria-pressed', String(id === 'sys'));
+    mediaNav.setAttribute('aria-pressed', String(media));
+    if (changed && window.commitWindowsMediaView) window.commitWindowsMediaView(id);
   }
 
   function beginSlide() {
@@ -364,7 +378,7 @@
   }
 
   function goTo(id, holdMs, direction) {
-    if (slide || (screenConfig && !enabledPages.some(function (item) { return item.id === id; }))) return;
+    if (slide || (screenConfig && !enabledPages.some(function (item) { return item.id === configuredPage(id); }))) return;
     if (!screenPage || id === screenPage) {
       paintPage(id);
       markPage(id, holdMs);
@@ -379,11 +393,18 @@
     goTo(id, (screenConfig ? screenConfig.pin_seconds : 60) * 1000);
   }
 
+  window.openWindowsMediaView = function (id) {
+    if (mediaViews.indexOf(id) < 0) return;
+    const direction = mediaViews.indexOf(id) < mediaViews.indexOf(screenPage) ? -1 : 1;
+    goTo(id, (screenConfig ? screenConfig.pin_seconds : 60) * 1000, direction);
+  };
+
   function updateNavigation() {
     const ids = enabledPages.map(function (item) { return item.id; });
-    const ai = ids.filter(function (id) { return id !== 'sys'; });
+    const ai = ids.filter(function (id) { return id !== 'sys' && id !== 'media'; });
     aiNav.hidden = picker.hidden = !ai.length;
     sysNav.hidden = ids.indexOf('sys') < 0;
+    mediaNav.hidden = ids.indexOf('media') < 0;
     const selected = picker.value;
     picker.textContent = '';
     modelOptions.forEach(function (option) {
@@ -459,6 +480,11 @@
   window.updateWindowsUsage = function (data) {
     latest = data;
     if (slide) return true;
+    const media = data.media || [];
+    const playing = media.find(function (row) { return row.status === 'Playing'; });
+    const justStarted = playing && playing.id !== lastPlayingId;
+    lastPlayingId = playing && playing.id;
+    if (window.updateWindowsMedia) window.updateWindowsMedia(media);
     if (!data.display) {
       renderUsage(data);
       return false;
@@ -473,20 +499,28 @@
     const pages = config.pages.filter(function (item) {
       return item.enabled && (item.visibility || available[item.id]);
     });
+    const firstLoad = !screenConfig;
+    const openingRequested = firstLoad && pages.some(function (item) { return item.id === configuredPage(requestedPage); });
+    const mediaFocus = justStarted && !openingRequested && configuredPage(screenPage) !== 'media' &&
+      pages.some(function (item) { return item.id === 'media'; });
     const key = JSON.stringify([pages, config.rotate, config.follow_working, config.pin_seconds]);
     if (key !== configKey) {
-      const firstLoad = !screenConfig;
       screenConfig = config;
       configKey = key;
       enabledPages = pages;
       updateNavigation();
       empty.hidden = !!pages.length;
       document.body.classList.toggle('windows-empty', !pages.length);
-      const valid = function (id) { return enabledPages.some(function (item) { return item.id === id; }); };
-      if (firstLoad && valid(requestedPage)) manualPage(requestedPage);
+      const valid = function (id) {
+        return enabledPages.some(function (item) { return item.id === configuredPage(id); });
+      };
+      if (openingRequested) manualPage(requestedPage);
       else if (!pages.length) {
         screenPage = undefined;
         stopMascotAction();
+      } else if (!screenPage && mediaFocus) {
+        if (window.followWindowsPlayback) window.followWindowsPlayback(playing.id);
+        manualPage('media');
       } else if (!valid(screenPage)) goTo(pages[0].id);
     }
     if (!enabledPages.length) return true;
@@ -496,7 +530,7 @@
     const modelPage = !newFocus && !slide && config.follow_working && !mascotActionBusy &&
       newestModelPage(config.model_requests);
     const now = Date.now();
-    if (screenPage && screenPage !== 'sys') {
+    if (screenPage && screenPage !== 'sys' && configuredPage(screenPage) !== 'media') {
       const content = aiPageContent(screenPage, codex, usage, deepseek);
       if (content !== aiContent) {
         if (aiContent !== undefined) aiLastChangedAt = now;
@@ -506,17 +540,22 @@
     if (newFocus) {
       focusToken = focus.token;
       goTo(focus.page, focus.remaining * 1000);
+    } else if (mediaFocus && configuredPage(screenPage) !== 'media') {
+      if (window.followWindowsPlayback) window.followWindowsPlayback(playing.id);
+      manualPage('media');
     } else if (modelPage) {
       goTo(modelPage);
     } else if (now >= holdUntil && Q_ROTATE !== 0 && !mascotActionBusy) {
       if (config.follow_working && taskPage && taskPage !== screenPage) {
         goTo(taskPage);
-      } else if (config.auto_return_system !== false && screenPage && screenPage !== 'sys' &&
+      } else if (config.auto_return_system !== false && screenPage &&
+                 screenPage !== 'sys' && configuredPage(screenPage) !== 'media' &&
                  now - aiLastChangedAt >= aiIdleMs &&
                  enabledPages.some(function (item) { return item.id === 'sys'; })) {
         goTo('sys');
-      } else if (config.rotate && enabledPages.length > 1) {
-        const index = enabledPages.findIndex(function (item) { return item.id === screenPage; });
+      } else if (config.rotate && enabledPages.length > 1 &&
+                 (configuredPage(screenPage) !== 'media' || !playing)) {
+        const index = enabledPages.findIndex(function (item) { return item.id === configuredPage(screenPage); });
         const duration = Q_ROTATE === null ? enabledPages[index].dwell * 1000 : Q_ROTATE;
         if (now - shownAt >= duration) goTo(enabledPages[(index + 1) % enabledPages.length].id);
       }
@@ -533,22 +572,26 @@
     event.stopPropagation();
     if (event.target === aiNav) manualPage(picker.value);
     if (event.target === sysNav) manualPage('sys');
+    if (event.target === mediaNav) manualPage('media');
   });
   function neighbor(direction) {
-    const index = enabledPages.findIndex(function (item) { return item.id === screenPage; });
-    const count = enabledPages.length;
-    return enabledPages[(index + direction + count) % count].id;
+    let pages = [];
+    enabledPages.forEach(function (item) { pages = pages.concat(item.id === 'media' ? mediaViews : item.id); });
+    const index = pages.indexOf(screenPage);
+    return index < 0 || pages.length < 2 ? null : pages[(index + direction + pages.length) % pages.length];
   }
 
   window.stepWindowsPage = function (direction) {
-    if (enabledPages.length < 2) return;
-    goTo(neighbor(direction), screenConfig.pin_seconds * 1000, direction);
+    const target = neighbor(direction);
+    if (target) goTo(target, screenConfig.pin_seconds * 1000, direction);
   };
   window.dragWindowsPage = function (dx) {
-    if (enabledPages.length < 2 || !screenPage || (slide && slide.settling)) return;
-    if (!slide) beginSlide();
+    if (!screenPage || (slide && slide.settling)) return;
     const direction = dx > 0 ? -1 : 1;
-    previewSlide(neighbor(direction), direction, Math.max(-slideWidth, Math.min(slideWidth, dx)));
+    const target = neighbor(direction);
+    if (!target) return;
+    if (!slide) beginSlide();
+    previewSlide(target, direction, Math.max(-slideWidth, Math.min(slideWidth, dx)));
   };
   window.releaseWindowsPage = function (dx, threshold) {
     if (!slide || slide.settling) return;

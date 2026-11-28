@@ -625,6 +625,7 @@
       <div class="none" id="phNone" hidden>图库里还没有人物照片</div>
     </div>
     </div>
+    <!-- windows-media -->
   </div>
   </div>
   <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
@@ -780,6 +781,11 @@ const ALL_PAGES = {
   mac: MAC.el,
   photo: PHOTO.el,
 };
+const mediaPage = $('windows-media');
+if (mediaPage) {
+  ALL_PAGES.media = mediaPage;
+  ORDER.push('media');
+}
 
 // ── 显示哪一页（支持 /setting 动态编排，URL 查询参数仍可覆盖） ──
 let view = 'codex', pin = null, pinAt = 0;
@@ -862,7 +868,7 @@ function show(k, force) {
   if (idx < 0 || (k === view && !force)) return;
   view = k;
   // 分页状态挂 deck 不挂 body：render() 每次都会清掉 body.className
-  for (let i = 1; i < 5; i++) {
+  for (let i = 1; i < 6; i++) {
     deck.classList.toggle('p' + i, idx === i);   // 用 toggle，别整体赋值——会冲掉 dragging
   }
   for (const id in ALL_PAGES) {
@@ -894,6 +900,9 @@ function applySettings(s) {
       if (p.enabled) nextOrder.push(p.id);
     });
     if (!nextOrder.length) nextOrder.push('codex');
+    // The legacy status payload only describes Codex and system page slots.
+    // Windows controls media visibility through its own display configuration.
+    if (mediaPage && nextOrder.indexOf('media') < 0) nextOrder.push('media');
     if (nextOrder.join(',') !== ORDER.join(',')) {
       ORDER = nextOrder;
       for (const id in ALL_PAGES) {
@@ -1081,6 +1090,7 @@ function tick() {
     // 连续三次失败才判定离线，避免瞬时抖动就把屏幕灰掉
     if (++offline >= 3) {
       document.body.className = 'offline';
+      if (window.updateWindowsMedia) window.updateWindowsMedia([], true);
       for (const k in PAGES) setClock(PAGES[k], '--', '--');
       EXTRA.forEach(function (page) { setClock(page, '--', '--'); });
       renderSpeak(null);

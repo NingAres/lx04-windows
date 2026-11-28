@@ -108,6 +108,31 @@ function explicitRequest(text) {
     return match ? {mode: match[1] ? 'model' : 'search', question: match[2].replace(/[。？！.!?\s]+$/, '')} : null;
 }
 
+// Keep explicit native-provider, video and unrelated commands with XiaoAI.
+function mediaCommand(text) {
+    const phrase = text.normalize('NFKC').replace(/[，,.。！？!?\s]+$/, '').trim()
+        .replace(/^(?:小爱同学[，,、\s]*)?(?:请\s*)?(?:(?:帮我|给我|麻烦你)\s*)?/, '');
+    // Remove conversational suffixes only for standalone commands. They can be part of a song title.
+    const control = phrase.replace(/\s+/g, '').replace(/(?:一下|一会儿?|了|吧)+$/, '');
+    if (/^(?:上[一1]?(?:首|曲)|换上[一1]首)(?:歌|音乐)?$/.test(phrase)) return {action:'previous'};
+    if (/^(?:下[一1]?(?:首|曲)|换(?:一首|歌)|切歌)(?:歌|音乐)?$/.test(phrase)) return {action:'next'};
+    if (/^(?:暂停|停止|结束)(?:播放|放歌|放音乐|听歌)?(?:音乐|歌曲|这首歌)?$/.test(control) ||
+        /^(?:别|不要|不用)(?:再)?(?:播放|放)(?:音乐|歌曲|这首歌|歌)?$/.test(control)) {
+        return {action:'pause'};
+    }
+    if (/^(?:这(?:是|首)什么歌|这首歌叫什么(?:名字)?|现在(?:在)?放什么歌|现在播放的是什么歌)$/.test(phrase)) {
+        return {action:'identify'};
+    }
+    if (/^(?:(?:开始|继续|恢复|接着|重新开始)?播放(?:音乐|歌曲|歌|这首歌|一首歌)?|继续|(?:开始|继续|接着)听(?:歌|音乐)?|(?:开始|继续|接着)?放(?:点|个|一首|首)?(?:歌|音乐)|我想听歌|来(?:一)?首歌)$/.test(control)) {
+        return {action:'play'};
+    }
+    const song = /^(?:(?:开始)?播放|放一首|来一首|我想听|我要听)\s*(.{1,80})$/.exec(phrase);
+    if (song && !/QQ\s*音乐|网易云|咪咕|酷狗|原生|视频|电影|动画片|新闻|播客|电台|小说|相声|有声书|倒计时/i.test(song[1])) {
+        return {action:'search', query:song[1].replace(/[《》]/g, '').trim()};
+    }
+    return null;
+}
+
 function decision(text, pending) {
     const command = explicitRequest(text);
     if (command) {
@@ -193,6 +218,7 @@ Java.perform(function () {
     let active = null;
     let followUp = null;
     const replaced = new Set();
+    const windowsMedia = new Set();
     let audioStream = null;
     let latestSpeakDialog = null;
     let requestingNativeSpeech = false;
@@ -366,10 +392,33 @@ Java.perform(function () {
             prompt: refusalOpening(text) + '，' + offer.text});
     }
 
+    function routeMedia(dialog, command) {
+        const lan = configuration && configuration.lan;
+        if (!lan) return false;
+        try {
+            const reply = Direct.routeMedia(lan.host, lan.token, JSON.stringify(command), command.action === 'search' ? 5800 : 2000);
+            const result = reply && JSON.parse(String(reply));
+            const accepted = !!(result && result.ok);
+            trace({event: 'device_media_route', action: command.action, target: accepted ? 'windows' : 'native',
+                status: result && result.status, failure: result && result.failure});
+            if (!accepted) return false;
+            windowsMedia.add(dialog);
+            replaced.add(dialog);
+            setTimeout(function () { windowsMedia.delete(dialog); replaced.delete(dialog); }, 35000);
+            if (command.action === 'identify') {
+                setTimeout(() => Java.perform(() => say('Windows 的 Apple Music 正在播放《' + result.title + '》')), 250);
+            }
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     process.implementation = function (instruction) {
         const name = String(instruction.getFullName());
         const visual = replaced.size > 0 && nativeVisualInstruction(name);
-        if (!visual && name !== 'SpeechRecognizer.RecognizeResult' && name !== 'Template.Toast' && name !== 'SpeechSynthesizer.Speak') {
+        const media = windowsMedia.size > 0 && /^(?:AudioPlayer\.Play|PlaybackController\.)/.test(name);
+        if (!visual && !media && name !== 'SpeechRecognizer.RecognizeResult' && name !== 'Template.Toast' && name !== 'SpeechSynthesizer.Speak') {
             return process.call(this, instruction);
         }
         let event;
@@ -377,6 +426,7 @@ Java.perform(function () {
         catch (error) { return process.call(this, instruction); }
         const header = event.header, payload = event.payload;
         const dialog = header.dialog_id;
+        if (media && windowsMedia.has(dialog)) return true;
         if (visual && replaced.has(dialog)) {
             trace({event: 'device_native_visual_suppressed', instruction: name});
             return true;
@@ -393,11 +443,15 @@ Java.perform(function () {
                 requestingNativeSpeech = false;
                 const pending = followUp && followUp.expires > Date.now() ? followUp : null;
                 followUp = null;
-                const action = configuration && decision(text, pending);
-                if (action) replaceReply(dialog, action);
+                const command = !pending && mediaCommand(text);
+                const routed = command && routeMedia(dialog, command);
+                const action = !command && configuration && decision(text, pending);
+                if (routed) matched.classified = true;
+                else if (action) replaceReply(dialog, action);
+                else if (command) matched.nativeMedia = true;
             }
         }
-        if (name === 'Template.Toast' && configuration && matched && matched.dialog === dialog && matched.text === payload.query) {
+        if (name === 'Template.Toast' && configuration && matched && !matched.nativeMedia && matched.dialog === dialog && matched.text === payload.query) {
             const display = payload.display || {};
             const task = (display.full_screen || {}).task;
             if (task === declineTask || DECLINE_TEXT.test(payload.text || '')) {
@@ -406,7 +460,8 @@ Java.perform(function () {
             }
         }
         if (name === 'SpeechSynthesizer.Speak') {
-            if (configuration && matched && dialog === matched.dialog && DECLINE_TEXT.test(payload.text || '')) {
+            if (configuration && matched && !matched.nativeMedia && !windowsMedia.has(dialog) &&
+                dialog === matched.dialog && DECLINE_TEXT.test(payload.text || '')) {
                 offerHelp(dialog, payload.text);
             }
             if (replaced.has(dialog)) {

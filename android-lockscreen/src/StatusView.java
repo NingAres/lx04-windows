@@ -15,7 +15,6 @@ import android.webkit.WebResourceResponse;
 final class StatusView extends WebView {
     private String requestedUrl;
     private final GestureDetector gestures;
-    private boolean doubleTapEnded;
     private boolean destroyed;
 
     StatusView(Context context) {
@@ -66,14 +65,26 @@ final class StatusView extends WebView {
             @Override
             public boolean onDoubleTapEvent(MotionEvent event) {
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    doubleTapEnded = true;
-                    HomeSwitchActivity.openXiaomiHome(context);
+                    returnHomeUnlessControl(event.getX(), event.getY());
                 }
                 return true;
             }
         });
         gestures.setIsLongpressEnabled(false);
         setVisibility(INVISIBLE);
+    }
+
+    /** Keep the native home gesture outside the web page's interactive controls. */
+    private void returnHomeUnlessControl(float x, float y) {
+        if (getWidth() <= 0) return;
+        String script = "(function(){var w=document.documentElement.clientWidth;"
+                + "var e=document.elementFromPoint(w*" + (x / getWidth()) + ",w*" + (y / getWidth())
+                + ");return !(e&&e.closest('[data-lx04-no-home-tap]'));})()";
+        evaluateJavascript(script, result -> {
+            if (!destroyed && hasWindowFocus() && "true".equals(result)) {
+                HomeSwitchActivity.openXiaomiHome(getContext());
+            }
+        });
     }
 
     void openStatus(String url) {
@@ -101,9 +112,8 @@ final class StatusView extends WebView {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        doubleTapEnded = false;
         gestures.onTouchEvent(event);
-        return doubleTapEnded || super.onTouchEvent(event);
+        return super.onTouchEvent(event);
     }
 
     @Override

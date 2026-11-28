@@ -102,6 +102,43 @@ public final class DirectRequest {
         }, "LX04-model-follow").start();
     }
 
+    /** Returns the Windows media response or a transport failure for native fallback. */
+    public static String routeMedia(String host, String token, String command, int timeout) {
+        HttpURLConnection connection = null;
+        try {
+            byte[] body = command.getBytes(StandardCharsets.UTF_8);
+            connection = (HttpURLConnection) new URL("http://" + host + ":8477/api/device/media").openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(700);
+            connection.setReadTimeout(timeout);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Connection", "close");
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Cookie", "lx04_pair=" + token);
+            connection.setRequestProperty("X-LX04-Action", "1");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream stream = connection.getOutputStream()) {
+                stream.write(body);
+            }
+            int status = connection.getResponseCode();
+            if (status != 200) return "{\"ok\":false,\"status\":" + status + "}";
+            try (InputStream stream = connection.getInputStream(); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[512];
+                int count;
+                while ((count = stream.read(buffer)) != -1) {
+                    if (data.size() + count > 4096) return null;
+                    data.write(buffer, 0, count);
+                }
+                return new String(data.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception failure) {
+            return "{\"ok\":false,\"failure\":\"" + failure.getClass().getSimpleName() + "\"}";
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     public static DirectRequest start(String json, String token) {
         DirectRequest request = new DirectRequest();
         new Thread(() -> request.run("https://api.deepseek.com/chat/completions", json, token),

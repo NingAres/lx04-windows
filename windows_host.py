@@ -1,5 +1,6 @@
 """Serve the LX04 display locally and optionally to a paired LAN device."""
 
+import base64
 import csv
 import hmac
 import ipaddress
@@ -21,7 +22,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 import psutil
@@ -29,12 +30,14 @@ from bridge import claude
 from read_cpu_temperature import DEFAULT_OUTPUT as CPU_TEMPERATURE_SNAPSHOT
 from read_cpu_temperature import start_scheduled_watch
 import windows_display_settings as display_settings
+from windows_media import ACTIONS as MEDIA_ACTIONS, WindowsMedia
 from windows_voice_history import VoiceHistory
 
 
 ROOT = Path(__file__).resolve().parent
 DISPLAY_DIR = ROOT / "display"
-DISPLAY_REVISION_FILES = ("index.html", "windows-panel.html", "windows-panel.js")
+DISPLAY_REVISION_FILES = ("index.html", "windows-panel.html", "windows-panel.js",
+                          "windows-media.html", "windows-media.js")
 PORT = 8477
 SETTINGS_PORT = 8478
 HOST = f"127.0.0.1:{PORT}"
@@ -43,6 +46,7 @@ LAN_CONFIG = PREFERENCES_FILE.parent / "status-screen" / "lan.json"
 CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 CODEX_SESSIONS = CODEX_HOME / "sessions"
 POWERSHELL = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+media = WindowsMedia()
 PROVIDERS = {
     "deepseek": ("https://api.deepseek.com/chat/completions", os.getenv("DEEPSEEK_MODEL", "deepseek-flash")),
     "doubao": ("https://ark.cn-beijing.volces.com/api/v3/chat/completions", os.getenv("ARK_MODEL", "")),
@@ -715,7 +719,7 @@ def page_availability(codex, usage):
     return {"codex": bool(codex["usage"] or codex["tasks"]),
             "claude": bool(usage["claude"] or usage["claude_tasks"]),
             "deepseek": bool(deepseek.get("accounts") or deepseek["tasks"] or deepseek["last_exchange"]),
-            "sys": bool(metrics)}
+            "sys": bool(metrics), "media": bool(media.sessions())}
 
 
 def ask_model(provider, messages, pair=None, usage_out=None):
@@ -868,6 +872,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({
                 "active": "codex", "agents": {"codex": codex},
                 "system": metrics, "speaking": None,
+                "media": media.sessions(),
                 "model_usage": usage,
                 "display_revision": display_revision(),
                 "voice": {"ready": all(credentials[voice_provider]), "provider": voice_provider,
@@ -876,6 +881,22 @@ class Handler(SimpleHTTPRequestHandler):
                 "settings": {"pages": [{"id": "codex", "enabled": True}, {"id": "sys", "enabled": True}],
                              "idle_photo": False, "follow_working": False, "follow_urgent": False},
             })
+        if route == "/api/media/cover":
+            params = parse_qs(urlsplit(self.path).query)
+            cover = media.request("cover", id=params.get("id", [None])[0],
+                                  revision=params.get("revision", [None])[0]).get("cover")
+            if not cover:
+                return self.send_error(404)
+            return self.send_data(base64.b64decode(cover["data"]), cover["type"])
+        if route == "/api/media/apple-icon":
+            icon = media.request("apple-icon").get("icon")
+            if not icon:
+                return self.send_error(404)
+            return self.send_data(base64.b64decode(icon), "image/png")
+        if route == "/api/media/lyrics":
+            params = parse_qs(urlsplit(self.path).query)
+            return self.send_json(media.lyrics(id=params.get("id", [None])[0],
+                                              revision=params.get("revision", [None])[0], open=False))
         if route == "/api/photos":
             return self.send_json([])
         if route == "/api/voice":
@@ -884,11 +905,13 @@ class Handler(SimpleHTTPRequestHandler):
             revision = display_revision()
             html = (DISPLAY_DIR / "index.html").read_text(encoding="utf-8")
             panel = (DISPLAY_DIR / "windows-panel.html").read_text(encoding="utf-8")
+            player = (DISPLAY_DIR / "windows-media.html").read_text(encoding="utf-8")
             html = html.replace("<title>Codex</title>", "<title>LX04 Windows 状态屏</title>")
             html = html.replace("</head>", f'<meta name="lx04-display-revision" content="{revision}">\n</head>', 1)
             html = html.replace('id="sysModel">Mac', 'id="sysModel">Windows')
             html = html.replace('>Top processes<', '>CPU 占用最高的进程<')
-            html = html.replace("</body>", panel + "\n</body>")
+            html = html.replace("<!-- windows-media -->", player, 1)
+            html = html.replace("</body>", '<script src="/windows-media.js"></script>\n' + panel + "\n</body>")
             return self.send_data(html.encode("utf-8"), "text/html; charset=utf-8")
         if route == "/windows-panel.js":
             return self.send_data((DISPLAY_DIR / "windows-panel.js").read_bytes(), "text/javascript; charset=utf-8")
@@ -911,6 +934,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_data(b"", "text/plain", 204)
         if device_route == "/api/device/voice-history":
             return self.receive_device_voice_history()
+        if device_route in ("/api/media/action", "/api/media/lyrics", "/api/device/media"):
+            return self.receive_media_action(voice=device_route == "/api/device/media")
         origin = self.headers.get("Origin")
         if (not self.local_host() or self.headers.get("X-LX04-Action") != "1"
                 or (origin and origin != f"http://{self.headers.get('Host')}")):
@@ -944,6 +969,53 @@ class Handler(SimpleHTTPRequestHandler):
     def authorized_device_post(self):
         return (self.paired_lan_device() and self.headers.get("X-LX04-Action") == "1"
                 and not self.headers.get("Origin"))
+
+    def receive_media_action(self, *, voice):
+        """Accept targeted controls and route device voice to Apple Music."""
+        origin = self.headers.get("Origin")
+        trusted = self.authorized_device_post() if voice else (
+            self.display_access() and self.headers.get("X-LX04-Action") == "1"
+            and (not origin or origin == f"http://{self.headers.get('Host')}"))
+        if not trusted or self.settings_port():
+            return self.send_error(403)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                return self.send_error(400)
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+                return self.send_error(400)
+            action = body["action"]
+        except (OSError, ValueError):
+            return self.send_error(400)
+        if voice:
+            if action == "search":
+                query = body.get("query")
+                if not isinstance(query, str) or not 1 <= len(query.strip()) <= 80:
+                    return self.send_error(400)
+                result = {"ok": media.play_song(query.strip())}
+            elif action in MEDIA_ACTIONS or action == "identify":
+                result = media.request(action, apple=True, timeout=1)
+            else:
+                return self.send_error(400)
+        else:
+            target = {key: body.get(key) for key in ("id", "revision")}
+            if not all(isinstance(value, str) for value in target.values()):
+                return self.send_error(400)
+            if action == "lyrics" and urlsplit(self.path).path == "/api/media/lyrics":
+                return self.send_json(media.lyrics(open=True, **target))
+            if action not in MEDIA_ACTIONS:
+                return self.send_error(400)
+            result = media.request(action, **target)
+        if not result.get("ok"):
+            return self.send_json({"ok": False}, 409)
+        if voice and action in ("play", "search", "next", "previous"):
+            try:
+                display_settings.focus("media", {"media": True})
+            except ValueError:
+                pass  # The user disabled the media page.
+        title = result.get("session", {}).get("title") if voice and action == "identify" else None
+        return self.send_json({"ok": True, "title": title})
 
     def receive_device_voice_history(self):
         if not self.authorized_device_post():
@@ -1062,7 +1134,7 @@ if __name__ == "__main__":
                 lan_server.lan_pairing = lan_pairing
                 threading.Thread(target=lan_server.serve_forever, daemon=True).start()
         for worker in (sample_windows, sample_cpu_hardware, sample_gpu_hardware, sample_codex,
-                       sample_codex_account, sample_ai_usage):
+                       sample_codex_account, sample_ai_usage, media.sample):
             threading.Thread(target=worker, daemon=True).start()
         if "--open" in sys.argv:
             timer = threading.Timer(0.1, webbrowser.open, args=(url,))

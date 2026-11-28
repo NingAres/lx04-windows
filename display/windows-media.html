@@ -1,0 +1,116 @@
+<style>
+  .deck.p5 { transform:translateX(-4000px); }
+  .page.media { left:4000px; overflow:hidden; background:#111827; color:#f7f7fb; }
+  .media [hidden] { display:none; }
+  .media-backdrop,.media-backdrop::after { position:absolute; inset:0; top:0; right:0; bottom:0; left:0; }
+  .media-backdrop { overflow:hidden; pointer-events:none; background:#1b2538; }
+  .media-backdrop > img { position:absolute; width:112%; height:122%; left:-6%; top:-11%;
+    object-fit:cover; opacity:.64; }
+  .media-backdrop::after { content:''; background:linear-gradient(110deg,rgba(12,17,28,.1),rgba(12,17,28,.74) 78%); }
+  .media-top { position:absolute; top:31px; left:43px; right:43px; height:42px;
+    display:flex; justify-content:space-between; align-items:center; }
+  .media-brand { display:flex; align-items:center; justify-content:flex-start; min-width:0; }
+  .media-brand img { width:29px; height:29px; margin-right:11px; object-fit:contain; }
+  .media-brand span { font-size:21px; font-weight:500; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .media-state { margin-left:14px; color:#e5e9f4; font-size:15px; white-space:nowrap; }
+  .media-top button,.media-source { font:inherit; color:inherit; border:1px solid rgba(228,236,255,.34);
+    background:rgba(24,32,49,.64); cursor:pointer; }
+  .media-top button { min-width:91px; height:42px; border-radius:22px; padding:0 16px; font-size:15px; }
+  .media-art { position:absolute; left:49px; top:106px; width:263px; height:263px;
+    overflow:hidden; border-radius:22px; background:rgba(34,46,65,.86);
+    box-shadow:0 18px 40px rgba(0,0,0,.48); display:flex; align-items:center; justify-content:center; }
+  .media-art .media-fallback-icon { width:66px; height:66px; opacity:.54; filter:invert(1); }
+  .media-cover { width:100%; height:100%; object-fit:cover; position:absolute; top:0; left:0; }
+  .media-main { position:absolute; top:113px; left:359px; right:44px; }
+  .media h1 { font-size:43px; line-height:1.16; font-weight:700;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .media-sub { margin-top:10px; min-height:29px; font-size:20px; color:#e3e7f0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .media-line { height:4px; margin-top:33px; border-radius:5px; background:rgba(242,248,255,.22); overflow:hidden; }
+  .media-line span { display:block; height:100%; background:#e0eaff; transform:scaleX(0); transform-origin:left; }
+  .media-timing { display:flex; justify-content:space-between; margin-top:9px;
+    font-size:16px; color:#e5e9f4; font-variant-numeric:tabular-nums; }
+  .media-controls { display:flex; align-items:center; justify-content:center; margin-top:25px; min-height:77px; }
+  .media-controls button { width:68px; height:68px; margin:0 11px; border:0; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; color:inherit; background:rgba(226,236,255,.13);
+    cursor:pointer; -webkit-tap-highlight-color:transparent;
+    transition:transform 360ms cubic-bezier(.19,1.8,.37,1), background-color 140ms ease, opacity 140ms ease; }
+  .media-controls button:not(:disabled):active,.media-controls button.media-hit { transform:scale(.96);
+    transition:transform 120ms ease-out, background-color 100ms ease; background-color:rgba(226,236,255,.32); }
+  .media-controls button.media-hit { transition-duration:0ms; }
+  .media-controls img { width:30px; height:30px; filter:invert(1); pointer-events:none; }
+  .media-controls .media-primary { width:77px; height:77px; background:#f0f4ff; }
+  .media-controls .media-primary:not(:disabled):active,.media-controls .media-primary.media-hit { background:#b9cefa; }
+  .media-controls .media-primary img { width:36px; height:36px; filter:none; }
+  .media button:disabled { opacity:.34; cursor:default; }
+  .media-busy .media-controls button:disabled { opacity:.65; }
+  .media-controls button.media-hit:disabled { opacity:1; }
+  @media (prefers-reduced-motion:reduce) {
+    .media-controls button { transition:background-color 140ms ease, opacity 140ms ease; }
+    .media-controls button:not(:disabled):active,.media-controls button.media-hit { transform:none; }
+  }
+  .media-sources { position:absolute; top:113px; bottom:71px; left:51px; right:51px; overflow:auto; }
+  .media-source { display:block; width:100%; margin-bottom:8px; border-radius:14px;
+    min-height:67px; padding:10px 20px; text-align:left; font-size:22px; }
+  .media-source > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .media-source small { display:block; font-size:15px; color:#e4e9f5; margin-top:3px; }
+  .media-source[aria-pressed="true"] { border-color:#d8e5ff; background:rgba(145,168,202,.28); }
+  .media-lyrics { position:absolute; top:112px; bottom:71px; left:54px; right:54px; text-align:center; }
+  .media-lyrics-status { position:absolute; top:48%; width:100%; font-size:23px; color:#e4e9f5; }
+  .media-lines { position:absolute; top:0; bottom:10px; left:0; right:0; overflow:hidden; }
+  .media-lyric-line { position:absolute; top:101px; left:0; right:0; height:65px; font-size:37px; line-height:65px;
+    color:#f7f9ff; font-weight:500; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    transition:transform 420ms cubic-bezier(.2,.65,.25,1), opacity 360ms ease; }
+  @media (prefers-reduced-motion:reduce) { .media-lyric-line { transition:none; } }
+  .media-pagination { position:absolute; left:0; right:0; bottom:52px; display:flex; justify-content:center; }
+  .media-pagination button { width:46px; height:39px; border:0; background:transparent; cursor:pointer; }
+  .media-pagination button::after { content:''; display:inline-block; width:8px; height:8px; border-radius:50%;
+    background:rgba(250,250,255,.39); }
+  .media-pagination button[aria-current="page"]::after { width:19px; border-radius:9px; background:#f4f7ff; }
+  .media button:focus-visible { outline:2px solid #ecf4ff; outline-offset:4px; }
+</style>
+<section class="page media" id="windows-media" data-k="media" aria-label="正在播放">
+  <div class="media-backdrop" aria-hidden="true"><img alt="" hidden></div>
+  <header class="media-top">
+    <div class="media-brand">
+      <img class="media-app-icon" alt="" hidden>
+      <span class="media-app">Windows</span>
+      <p class="media-state" role="status"></p>
+    </div>
+    <button type="button" class="media-source-toggle" data-lx04-no-home-tap>播放来源</button>
+  </header>
+  <div class="media-player">
+    <div class="media-art">
+      <img class="media-fallback-icon" src="/media-icons/music.svg" alt="">
+      <img class="media-cover" alt="" hidden>
+    </div>
+    <div class="media-main">
+      <h1>暂无播放</h1>
+      <p class="media-sub"></p>
+      <div class="media-line" aria-hidden="true"><span></span></div>
+      <div class="media-timing"><span>–:––</span><span>–:––</span></div>
+      <div class="media-controls" data-lx04-no-home-tap>
+        <button type="button" data-action="previous" aria-label="上一首" title="上一首" disabled>
+          <img src="/media-icons/previous.svg" alt="">
+        </button>
+        <button type="button" data-action="play" class="media-primary" aria-label="播放" title="播放" disabled>
+          <img data-state="play" src="/media-icons/play.svg" alt="">
+          <img data-state="pause" src="/media-icons/pause.svg" alt="" hidden>
+        </button>
+        <button type="button" data-action="next" aria-label="下一首" title="下一首" disabled>
+          <img src="/media-icons/next.svg" alt="">
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="media-sources" data-lx04-no-home-tap hidden></div>
+  <div class="media-lyrics" hidden>
+    <p class="media-lyrics-status">等待提供歌词</p>
+    <div class="media-lines" aria-live="off"></div>
+  </div>
+  <nav class="media-pagination" aria-label="音乐分屏" data-lx04-no-home-tap>
+    <button type="button" data-media-view="media-sources" aria-label="播放来源"></button>
+    <button type="button" data-media-view="media" aria-label="正在播放" aria-current="page"></button>
+    <button type="button" data-media-view="media-lyrics" aria-label="歌词"></button>
+  </nav>
+</section>

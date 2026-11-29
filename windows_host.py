@@ -896,7 +896,9 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "/api/media/lyrics":
             params = parse_qs(urlsplit(self.path).query)
             return self.send_json(media.lyrics(id=params.get("id", [None])[0],
-                                              revision=params.get("revision", [None])[0], open=False))
+                                              revision=params.get("revision", [None])[0],
+                                              source=params.get("source", [""])[0],
+                                              list_sources=params.get("list", [""])[0] == "1"))
         if route == "/api/photos":
             return self.send_json([])
         if route == "/api/voice":
@@ -934,7 +936,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_data(b"", "text/plain", 204)
         if device_route == "/api/device/voice-history":
             return self.receive_device_voice_history()
-        if device_route in ("/api/media/action", "/api/media/lyrics", "/api/device/media"):
+        if device_route in ("/api/media/action", "/api/device/media"):
             return self.receive_media_action(voice=device_route == "/api/device/media")
         origin = self.headers.get("Origin")
         if (not self.local_host() or self.headers.get("X-LX04-Action") != "1"
@@ -1000,11 +1002,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(400)
         else:
             target = {key: body.get(key) for key in ("id", "revision")}
-            if not all(isinstance(value, str) for value in target.values()):
-                return self.send_error(400)
-            if action == "lyrics" and urlsplit(self.path).path == "/api/media/lyrics":
-                return self.send_json(media.lyrics(open=True, **target))
-            if action not in MEDIA_ACTIONS:
+            if action not in MEDIA_ACTIONS or not all(isinstance(value, str) for value in target.values()):
                 return self.send_error(400)
             result = media.request(action, **target)
         if not result.get("ok"):

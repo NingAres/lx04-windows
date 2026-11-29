@@ -71,11 +71,10 @@ class MediaWorker:
 
 
 class WindowsMedia:
-    """Coordinate media state, controls, and independent lyric lookups."""
+    """Coordinate media state, controls, and time-coded lyric lookups."""
 
     def __init__(self):
         self._playback = MediaWorker("windows_media.ps1")
-        self._native_lyrics = MediaWorker("windows_lyrics.ps1")
         self._timed_lyrics = TimedLyrics()
         self._apple_search = threading.Lock()
         self._refresh = threading.Event()
@@ -97,20 +96,13 @@ class WindowsMedia:
             self._refresh.wait(1)
             self._refresh.clear()
 
-    def lyrics(self, *, id, revision, open):
-        """Return a timeline when available, or the Apple Music highlighted lines."""
+    def lyrics(self, *, id, revision, source="", list_sources=False):
+        """Return current-track lyrics or the available catalog options."""
         target = next((row for row in self.sessions() if row["id"] == id and row["revision"] == revision
                        and row["source"].startswith("AppleInc.AppleMusicWin_")), None)
         if not target:
-            return {"lines": []}
-        timed = self._timed_lyrics.get(target)
-        if timed is None:
-            return {"lines": [], "looking_up": True}
-        if timed:
-            return timed
-        result = self._native_lyrics.request("lyrics", title=target["title"], open=open, timeout=1.4)
-        valid = any(row["id"] == id and row["revision"] == revision for row in self.sessions())
-        return result if valid and "lines" in result else {"lines": []}
+            return {"sources": [], "stale": True} if list_sources else {"timed": []}
+        return self._timed_lyrics.get(target, source=source, list_sources=list_sources) or {"timed": []}
 
     def play_song(self, query):
         """Use Apple Music's search and its matching track's Play action."""

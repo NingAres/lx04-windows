@@ -4,10 +4,47 @@
   const rotate = el('display-rotate'), follow = el('display-follow'), hold = el('display-hold');
   const autoReturn = el('display-auto-return');
   const save = el('display-save'), result = el('display-result'), focusResult = el('focus-result');
+  const connection = el('device-connection'), connectionState = el('device-connection-state');
+  const lastData = el('device-last-data');
   const names = {codex:'Codex',claude:'Claude',deepseek:'DeepSeek',sys:'Windows 性能',media:'正在播放'};
   const statusOrigin = 'http://127.0.0.1:8477';
   let draft, remoteKey, saving = false, focusing = false;
   let legacy, legacyAvailability = {sys:true};
+  let checkingConnection = false;
+
+  const clock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+  const dateAndTime = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+
+  async function refreshConnection() {
+    if (checkingConnection || document.hidden) return;
+    checkingConnection = true;
+    let state = 'unknown', label = '连接状态未知';
+    try {
+      const response = await fetch('/api/device/connection', {cache:'no-store', signal:AbortSignal.timeout(2800)});
+      if (!response.ok) throw new Error('Connection status unavailable');
+      const data = await response.json();
+      state = data.online ? 'online' : 'offline';
+      label = !data.online ? 'LX04 未连接' : data.transport === 'usb' ? 'LX04 已连接 · USB' : 'LX04 已连接 · Wi‑Fi';
+      if (Number.isFinite(data.last_data_at)) {
+        const seen = new Date(data.last_data_at * 1000);
+        lastData.dateTime = seen.toISOString();
+        const text = seen.toDateString() === new Date().toDateString() ? clock.format(seen) : dateAndTime.format(seen);
+        window.renderTimeDigits(lastData, text);
+        lastData.title = seen.toLocaleString('zh-CN');
+      }
+    } catch (_) {
+      // Keep the last known data time when the settings server is unreachable.
+    } finally {
+      connection.dataset.state = state;
+      if (connectionState.textContent !== label) connectionState.textContent = label;
+      checkingConnection = false;
+    }
+  }
+
+  refreshConnection();
+  document.addEventListener('visibilitychange', refreshConnection);
+  setInterval(refreshConnection, 3000);
 
   async function call(path, body) {
     const response = await fetch('/api/display' + path, body === undefined ? {} : {

@@ -12,6 +12,18 @@
   const page = PAGES.codex;
   page.highlightDone = false;
   const tiles = page.el.querySelectorAll('.u');
+  const resetCountdowns = Array.from(tiles, function (tile) {
+    const reset = tile.querySelector('.frac');
+    const summary = document.createElement('div');
+    summary.className = 'reset-summary';
+    const countdown = document.createElement('div');
+    countdown.className = 'reset-countdown';
+    countdown.hidden = true;
+    tile.insertBefore(summary, reset);
+    summary.appendChild(reset);
+    summary.appendChild(countdown);
+    return countdown;
+  });
   const modelName = page.el.querySelector('.head .nm');
   const mascotActions = {
     codex:['wave', 'curtsy', 'think', 'dance', 'celebrate'],
@@ -66,10 +78,13 @@
   const dialogue = document.createElement('div');
   dialogue.className = 'deepseek-dialogue';
   dialogue.hidden = true;
-  dialogue.innerHTML = '<div class="deepseek-copy"><div class="deepseek-caption">最近提问</div>' +
+  dialogue.innerHTML = '<div class="deepseek-copy"><div class="deepseek-caption deepseek-question-heading">' +
+    '<span>最近提问</span><time hidden></time></div>' +
     '<p id="usage-source"></p><p id="usage-details"></p></div>' +
     '<div class="deepseek-usage"><div class="deepseek-caption">Tokens</div><dl></dl></div>';
   const question = dialogue.querySelector('#usage-source');
+  const questionTime = dialogue.querySelector('time');
+  const dialogueUsage = dialogue.querySelector('.deepseek-usage');
   const answer = dialogue.querySelector('#usage-details');
   const usageTitle = dialogue.querySelector('.deepseek-usage .deepseek-caption');
   const usageList = dialogue.querySelector('dl');
@@ -224,10 +239,19 @@
   }
 
   function renderDeepSeekDialogue(deepseek) {
-    const exchange = deepseek.last_exchange;
+    const last = deepseek.last_exchange;
+    const asked = last && Number.isFinite(last.at) ? new Date(last.at * 1000) : null;
+    const exchange = asked && asked.toDateString() === new Date().toDateString() ? last : null;
     const counts = exchange && exchange.usage || {};
     const hasTurnUsage = metrics.some(item => Number.isFinite(counts[item.key]));
-    question.textContent = exchange && exchange.question || '暂无 DeepSeek 对话';
+    dialogue.classList.toggle('no-question', !exchange);
+    question.textContent = exchange && exchange.question || '今天还没有提问哦';
+    questionTime.hidden = !exchange;
+    dialogueUsage.hidden = !exchange;
+    if (exchange) {
+      questionTime.dateTime = asked.toISOString();
+      questionTime.textContent = pad(asked.getHours()) + ':' + pad(asked.getMinutes());
+    }
     answer.textContent = exchange && exchange.reply_preview || '';
     answer.hidden = !answer.textContent;
     usageTitle.textContent = hasTurnUsage ? 'Tokens' : '本次启动 Tokens';
@@ -242,6 +266,46 @@
     dialogue.hidden = false;
     recent.classList.remove('with-source');
   }
+
+  function formatResetCountdown(remaining, limit) {
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining >= limit) return '';
+    const seconds = Math.max(1, Math.floor(remaining / 1000));
+    const minutes = Math.floor(seconds / 60);
+    if (minutes >= 60) return Math.floor(minutes / 60) + 'h' + (minutes % 60) + 'min';
+    return (minutes ? minutes + 'min' : '') + (seconds % 60) + 's';
+  }
+
+  function updateResetCountdowns(codex) {
+    const usage = codex && codex.usage || {};
+    const now = Date.now();
+    [usage.primary, usage.secondary].forEach(function (quota, index) {
+      const field = resetCountdowns[index];
+      const limit = index === 0 ? 3600000 : 86400000;
+      const text = quota && quota.remaining !== undefined && Number.isFinite(quota.resets_at)
+        ? formatResetCountdown(quota.resets_at * 1000 - now, limit) : '';
+      if (field.textContent !== text) {
+        field.textContent = '';
+        for (const part of text.split(/([0-9]+)/)) {
+          if (!part) continue;
+          if (/^[0-9]+$/.test(part)) {
+            const number = document.createElement('span');
+            number.className = 'reset-countdown-number';
+            number.textContent = part;
+            field.appendChild(number);
+          } else {
+            field.appendChild(document.createTextNode(part));
+          }
+        }
+      }
+      field.hidden = !text;
+    });
+  }
+
+  setInterval(function () {
+    if (latest && picker.value === 'codex' && !document.hidden && page.el.classList.contains('active')) {
+      updateResetCountdowns(latest.agents.codex);
+    }
+  }, 1000);
 
   function renderUsage(data) {
     const service = picker.value;
@@ -258,6 +322,7 @@
       windowLabel(tiles[1], '本周剩余');
       showSource('', []);
       renderPage(page, data.agents.codex);
+      updateResetCountdowns(data.agents.codex);
       return;
     }
     if (service === 'claude') {
@@ -413,7 +478,7 @@
     if (ai.length) picker.value = ai.indexOf(selected) >= 0 ? selected : ai[0];
   }
 
-  function aiPageContent(id, codex, usage, deepseek) {
+  function aiPageContent(id, codex, usage, deepseek, tasks) {
     // Countdown labels, poll timestamps, and running durations tick without new activity.
     const taskState = function (task) {
       return [task.id, task.project, task.title, task.state,
@@ -422,10 +487,9 @@
     if (id === 'deepseek') {
       return JSON.stringify([deepseek.state, deepseek.accounts, deepseek.local_tokens,
         deepseek.local_cost_cny, deepseek.unpriced_requests, deepseek.last_exchange,
-        (deepseek.tasks || []).map(taskState)]);
+        tasks.map(taskState)]);
     }
     const windows = (id === 'codex' ? codex.usage : usage.claude) || {};
-    const tasks = (id === 'codex' ? codex.tasks : usage.claude_tasks) || [];
     const limits = ['primary', 'secondary'].map(function (key) {
       const window = windows[key];
       return window && [window.remaining, window.resets_at, window.window_minutes];
@@ -433,10 +497,7 @@
     return JSON.stringify([limits, tasks.map(taskState)]);
   }
 
-  function newestWorkingPage(data) {
-    const usage = data.model_usage || {};
-    const tasks = {codex:(data.agents.codex || {}).tasks || [],
-      claude:usage.claude_tasks || [], deepseek:(usage.deepseek || {}).tasks || []};
+  function newestWorkingPage(tasks) {
     const current = {};
     let newest;
     enabledPages.forEach(function (item) {
@@ -524,14 +585,20 @@
       } else if (!valid(screenPage)) goTo(pages[0].id);
     }
     if (!enabledPages.length) return true;
-    const taskPage = newestWorkingPage(data);
+    const tasks = {codex:codex.tasks || [], claude:usage.claude_tasks || [], deepseek:deepseek.tasks || []};
+    const taskPage = newestWorkingPage(tasks);
     const focus = config.focus;
     const newFocus = focus && focus.token !== focusToken;
     const modelPage = !newFocus && !slide && config.follow_working && !mascotActionBusy &&
       newestModelPage(config.model_requests);
     const now = Date.now();
-    if (screenPage && screenPage !== 'sys' && configuredPage(screenPage) !== 'media') {
-      const content = aiPageContent(screenPage, codex, usage, deepseek);
+    if (tasks[screenPage]) {
+      const currentTasks = tasks[screenPage];
+      const content = aiPageContent(screenPage, codex, usage, deepseek, currentTasks);
+      // A quiet task can still be running or waiting for the user.
+      if (currentTasks.some(function (task) {
+        return task.state === 'Working' || task.state === 'NeedsApproval';
+      })) aiLastChangedAt = now;
       if (content !== aiContent) {
         if (aiContent !== undefined) aiLastChangedAt = now;
         aiContent = content;
@@ -548,8 +615,7 @@
     } else if (now >= holdUntil && Q_ROTATE !== 0 && !mascotActionBusy) {
       if (config.follow_working && taskPage && taskPage !== screenPage) {
         goTo(taskPage);
-      } else if (config.auto_return_system !== false && screenPage &&
-                 screenPage !== 'sys' && configuredPage(screenPage) !== 'media' &&
+      } else if (config.auto_return_system !== false && tasks[screenPage] &&
                  now - aiLastChangedAt >= aiIdleMs &&
                  enabledPages.some(function (item) { return item.id === 'sys'; })) {
         goTo('sys');

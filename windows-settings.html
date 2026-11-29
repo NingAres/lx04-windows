@@ -11,6 +11,21 @@
   h1 { margin:0; font-size:clamp(24px,4vw,32px); line-height:1.25; }
   h2 { margin:0 0 16px; font-size:20px; line-height:1.4; }
   main { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+  .settings-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px 20px; }
+  .settings-header-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; }
+  .screen-link { display:inline-flex; align-items:center; gap:8px; box-sizing:border-box; min-height:44px;
+    padding:8px 12px; border:1px solid #496682; border-radius:8px; background:#1e344b; color:#e3f0ff;
+    font-size:14px; font-weight:600; text-decoration:none; white-space:nowrap;
+    transition:background-color 150ms ease-out,border-color 150ms ease-out; }
+  .screen-link:focus-visible { outline:2px solid #a8cdf7; outline-offset:2px; }
+  .screen-link span { color:#a8cdf7; line-height:1; }
+  .device-connection { display:grid; align-content:center; gap:2px; min-height:44px; margin:0;
+    padding-inline-start:14px; border-inline-start:1px solid var(--panel-border); }
+  .connection-state { display:flex; align-items:center; gap:7px; color:#c6d4e5; font-size:13px; font-weight:650; }
+  .connection-state::before { content:""; width:7px; height:7px; flex:none; border-radius:50%; background:currentColor; }
+  .device-connection[data-state="online"] .connection-state { color:#9fe2ba; }
+  .device-connection[data-state="offline"] .connection-state { color:#f2bd91; }
+  .connection-time { padding-inline-start:14px; color:#a9bcd5; font-size:12px; font-variant-numeric:tabular-nums; }
   form,.conversation-panel { box-sizing:border-box; min-width:0; padding:var(--panel-padding);
     background:#172230; border:1px solid var(--panel-border); border-radius:14px; }
   label { display:block; margin:0; font-size:14px; color:#c6d4e5; }
@@ -108,7 +123,6 @@
     min-height:48px; padding:4px 0; border-bottom:1px solid var(--panel-border); }
   .policy-row input[type=checkbox] { justify-self:center; }
   .policy-row input[type=number] { text-align:center; }
-  .settings-footer { margin:0; padding-inline:var(--panel-padding); font-size:14px; }
   @media (forced-colors:none) {
     .policy input[type=checkbox],#autoplay { appearance:none; box-sizing:border-box; width:18px; height:18px;
       display:inline-grid; place-items:center; flex:none; margin:0;
@@ -121,6 +135,7 @@
     .policy input[type=checkbox]:checked::before,#autoplay:checked::before { opacity:1; }
   }
   @media (hover:hover) {
+    .screen-link:hover { background:#294663; border-color:#779abe; }
     .remote-pages button:not(:disabled):not([aria-pressed="true"]):hover,.voice-providers button:not(:disabled):not([aria-expanded="true"]):hover,
     #conversation-refresh:not(:disabled):not([data-state]):hover { background:#203751; border-color:#6a91be; }
   }
@@ -155,10 +170,18 @@
   @media(max-width:440px) {
     .voice-providers,.model-fields { grid-template-columns:minmax(0,1fr); }
   }
-  a { color:#a8cdf7; }
 </style>
 <main>
-  <h1>LX04 Windows 设置</h1>
+  <header class="settings-header">
+    <h1>LX04 Windows 设置</h1>
+    <div class="settings-header-actions">
+      <a class="screen-link" href="http://127.0.0.1:8477/" target="_blank" rel="noopener">打开状态屏 <span aria-hidden="true">↗</span></a>
+      <div class="device-connection" id="device-connection" data-state="unknown">
+        <span class="connection-state" id="device-connection-state" role="status">正在检查 LX04</span>
+        <span class="connection-time">最近收到数据 <time id="device-last-data">—</time></span>
+      </div>
+    </div>
+  </header>
   <form id="display-config">
     <h2>实时遥控切页</h2>
     <div id="remote-pages" class="remote-pages" aria-label="切换到已启用的页面"></div>
@@ -169,7 +192,7 @@
       <div class="policy">
         <label class="policy-row"><span>自动轮播</span><input type="checkbox" id="display-rotate"></label>
         <label class="policy-row"><span>新任务或模型请求开始时切到对应页面</span><input type="checkbox" id="display-follow"></label>
-        <label class="policy-row" title="AI 页面连续 1 分钟无变化时返回 Windows 性能页">
+        <label class="policy-row" title="当前 AI 页面没有运行中或待确认的任务，且连续 1 分钟无变化时，返回 Windows 性能页">
           <span>自动切回系统界面</span><input type="checkbox" id="display-auto-return" checked>
         </label>
         <label class="policy-row"><span>手动切页后暂停轮播（秒）</span>
@@ -220,8 +243,8 @@
     <p id="conversation-status" class="setting-message" role="status">正在读取最近对话…</p>
     <div id="conversation-list"></div>
   </section>
-  <p class="settings-footer"><a href="http://127.0.0.1:8477/">打开状态屏</a></p>
 </main>
+<script src="/time-motion.js" defer></script>
 <script src="/windows-display-settings.js" defer></script>
 <script src="/windows-voice-settings.js" defer></script>
 </html>

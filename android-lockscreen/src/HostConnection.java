@@ -18,9 +18,11 @@ final class HostConnection {
             : "http://" + StatusLanConfig.HOST + ":8477/";
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Executor network = Executors.newSingleThreadExecutor();
+    private static final ConnectionStability stability = new ConnectionStability();
     private static Context app;
     private static boolean checking;
     private static boolean nativeLockVisible;
+    private static boolean selectedReachable;
     private static String availableUrl;
     private static String failedPage;
     private static final Runnable nextCheck = HostConnection::check;
@@ -32,7 +34,7 @@ final class HostConnection {
     }
 
     static String url() {
-        return availableUrl;
+        return selectedReachable ? availableUrl : null;
     }
 
     static void windowChanged(Context context, boolean locked) {
@@ -60,16 +62,18 @@ final class HostConnection {
                     : accepts(LAN_URL, exclude) ? LAN_URL : null;
             main.post(() -> {
                 checking = false;
-                if (!Objects.equals(availableUrl, found)) {
-                    Log.i("LX04Connection", "Display source: " + (found == null ? "native lock"
-                            : USB_URL.equals(found) ? "USB" : "LAN"));
+                String selected = stability.observe(found);
+                if (!Objects.equals(availableUrl, selected)) {
+                    Log.i("LX04Connection", "Display source: " + (selected == null ? "native lock"
+                            : USB_URL.equals(selected) ? "USB" : "LAN"));
                 }
-                availableUrl = found;
+                availableUrl = selected;
+                selectedReachable = selected != null && selected.equals(found);
                 StatusActivity status = StatusActivity.visible;
                 if (status != null) {
-                    if (found == null) status.returnToNative();
-                    else status.showHost(found);
-                } else if (found != null) {
+                    if (selected == null) status.returnToNative();
+                    else if (selectedReachable) status.showHost(selected);
+                } else {
                     showOnLock();
                 }
                 if (failedPage != null) check();
@@ -79,7 +83,7 @@ final class HostConnection {
     }
 
     private static void showOnLock() {
-        if (nativeLockVisible && availableUrl != null
+        if (nativeLockVisible && url() != null
                 && app.getSystemService(PowerManager.class).isInteractive()) {
             nativeLockVisible = false;
             WakeService.showStatus(app);

@@ -36,7 +36,7 @@ from windows_voice_history import VoiceHistory
 
 ROOT = Path(__file__).resolve().parent
 DISPLAY_DIR = ROOT / "display"
-DISPLAY_REVISION_FILES = ("index.html", "windows-panel.html", "windows-panel.js",
+DISPLAY_REVISION_FILES = ("index.html", "windows-panel.html", "windows-panel.js", "time-motion.js",
                           "windows-media.html", "windows-media.js")
 PORT = 8477
 SETTINGS_PORT = 8478
@@ -797,6 +797,32 @@ class StatusServer(ThreadingHTTPServer):
     lan_pairing = None
 
 
+DEVICE_ONLINE_SECONDS = 18
+device_connection_lock = threading.Lock()
+device_last_seen = None
+device_last_data_at = None
+device_transport = None
+
+
+def record_device_connection(transport, *, data=False):
+    global device_last_seen, device_last_data_at, device_transport
+    if not transport:
+        return
+    with device_connection_lock:
+        device_last_seen = time.monotonic()
+        device_transport = transport
+        if data:
+            device_last_data_at = time.time()
+
+
+def device_connection_snapshot():
+    with device_connection_lock:
+        online = (device_last_seen is not None
+                  and time.monotonic() - device_last_seen <= DEVICE_ONLINE_SECONDS)
+        return {"online": online, "transport": device_transport if online else None,
+                "last_data_at": device_last_data_at}
+
+
 def display_revision():
     try:
         stamps = [(DISPLAY_DIR / name).stat() for name in DISPLAY_REVISION_FILES]
@@ -848,6 +874,15 @@ class Handler(SimpleHTTPRequestHandler):
     def settings_port(self):
         return self.server.server_port == SETTINGS_PORT
 
+    def lx04_transport(self, *, probe=False):
+        if self.paired_lan_device():
+            return "lan"
+        agent = self.headers.get("User-Agent", "")
+        if ("Android 8.1" in agent and self.local_host()
+                and (agent.startswith("Dalvik/") if probe else "; wv)" in agent)):
+            return "usb"
+        return None
+
     def do_GET(self):
         if not self.display_access():
             return self.send_error(403)
@@ -857,8 +892,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_data((ROOT / "windows-settings.html").read_bytes(), "text/html; charset=utf-8")
             if route in ("/windows-display-settings.js", "/windows-voice-settings.js"):
                 return self.send_data((ROOT / route[1:]).read_bytes(), "text/javascript; charset=utf-8")
+            if route == "/time-motion.js":
+                return self.send_data((DISPLAY_DIR / "time-motion.js").read_bytes(), "text/javascript; charset=utf-8")
             if route == "/api/display":
                 return self.send_json(display_settings.snapshot(page_availability(agent, model_usage())))
+            if route == "/api/device/connection":
+                return self.send_json(device_connection_snapshot())
             if route == "/api/voice":
                 return self.send_json(binding_snapshot())
             if route == "/api/voice/history":
@@ -869,7 +908,7 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "/api/status":
             voice_provider = voice_preferences["provider"]
             codex, usage = agent, model_usage()
-            return self.send_json({
+            self.send_json({
                 "active": "codex", "agents": {"codex": codex},
                 "system": metrics, "speaking": None,
                 "media": media.sessions(),
@@ -881,6 +920,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "settings": {"pages": [{"id": "codex", "enabled": True}, {"id": "sys", "enabled": True}],
                              "idle_photo": False, "follow_working": False, "follow_urgent": False},
             })
+            record_device_connection(self.lx04_transport(), data=True)
+            return
         if route == "/api/media/cover":
             params = parse_qs(urlsplit(self.path).query)
             cover = media.request("cover", id=params.get("id", [None])[0],
@@ -924,6 +965,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_HEAD(self):
         if not self.display_access():
             return self.send_error(403)
+        if not self.settings_port() and urlsplit(self.path).path == "/index.html":
+            file = self.send_head()
+            if file is not None:
+                file.close()
+                record_device_connection(self.lx04_transport(probe=True))
+            return
         return super().do_HEAD()
 
     def do_POST(self):
@@ -1098,8 +1145,10 @@ class Handler(SimpleHTTPRequestHandler):
                 messages.append({"role": role, "content": content})
             pair = credentials[provider]
             usage = {}
+            asked_at = time.time()
             reply = ask_model(provider, messages, pair, usage_out=usage)
-            recorded = voice_history.record(provider, pair[1], messages[-1]["content"], reply, usage=usage)
+            recorded = voice_history.record(provider, pair[1], messages[-1]["content"], reply,
+                                            usage=usage, at=asked_at)
             return self.send_json({"reply": reply, "history_saved": recorded})
         return self.send_error(404)
 

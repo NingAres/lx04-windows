@@ -40,8 +40,8 @@ class VoiceHistory:
                 all(isinstance(row.get(field), str) for field in ("id", "provider", "model", "question", "reply")) and
                 type(row.get("at")) in (float, int) and math.isfinite(row["at"]) and 0 < row["at"] < 253402300800)
 
-    def record(self, provider, model, question, reply, *, usage=None):
-        exchange = {"id": uuid.uuid4().hex, "at": time.time(), "provider": provider,
+    def record(self, provider, model, question, reply, *, usage=None, at=None):
+        exchange = {"id": uuid.uuid4().hex, "at": time.time() if at is None else at, "provider": provider,
                     "model": model, "question": question, "reply": reply}
         if usage:
             exchange["usage"] = dict(usage)
@@ -79,7 +79,8 @@ class VoiceHistory:
                     continue
                 question = " ".join(exchange["question"].split())
                 reply = " ".join(exchange["reply"].split())
-                return {"question": question[:160] + ("…" if len(question) > 160 else ""),
+                return {"at": exchange["at"],
+                        "question": question[:160] + ("…" if len(question) > 160 else ""),
                         "reply_preview": reply[:240] + ("…" if len(reply) > 240 else ""),
                         "usage": exchange.get("usage")}
         return None

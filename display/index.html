@@ -310,6 +310,9 @@
   }
   .tile:last-child { margin-right:0; }
   .tile .lb { font-size:15px; color:rgba(255,255,255,.55); line-height:1.2; white-space:nowrap; }
+  .tile .metric-title { color:#b6c5d9; font-weight:600; }
+  .tile .metric-title::before { content:''; display:inline-block; width:3px; height:10px;
+    margin-right:7px; border-radius:2px; background:#7293ba; vertical-align:baseline; }
   .tile .val { font-size:36px; font-weight:700; line-height:1.15; letter-spacing:-.02em; }
   .tile .val i { font-style:normal; font-size:20px; font-weight:500; margin-left:3px;
                  color:rgba(255,255,255,.55); }
@@ -339,7 +342,8 @@
                   vertical-align:middle; border-radius:1px; }
   /* 进程：一条细 meter，未填满的轨道是同色系浅一档 */
   .proc { margin-top:9px; }
-  .disk-stats { max-height:calc(100% - 4px); overflow:auto; }
+  .disk-stats { max-height:100%; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
+  .disk-stats::-webkit-scrollbar { display:none; }
   .disk-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:14px;
                 font-variant-numeric:tabular-nums; }
   .disk-table th,.disk-table td { padding:0; text-align:right; white-space:nowrap; }
@@ -539,7 +543,7 @@
         <div class="tiles">
           <div class="row">
             <div class="tile">
-              <div class="lb">CPU</div>
+              <div class="lb"><span class="metric-title">CPU</span></div>
               <div class="hardware-summary"><div class="val" id="sysCpu">—</div><svg id="chCpu" width="196" height="64"></svg></div>
               <div class="hardware-readings" id="cpuHardware" hidden>
                 <span>温度 · °C<b id="cpuTemp">—</b></span>
@@ -548,7 +552,7 @@
               </div>
             </div>
             <div class="tile">
-              <div class="lb" id="gpuLabel">GPU<span class="hardware-detail" id="gpuVram"></span></div>
+              <div class="lb" id="gpuLabel"><span class="metric-title">GPU</span><span class="hardware-detail" id="gpuVram"></span></div>
               <div class="hardware-summary"><div class="val" id="sysGpu">—</div><svg id="chGpu" width="196" height="64"></svg></div>
               <div class="hardware-readings" id="gpuHardware" hidden>
                 <span>温度 · °C<b id="gpuTemp">—</b></span>
@@ -556,10 +560,10 @@
                 <span>频率 · MHz<b id="gpuClock">—</b></span>
               </div>
             </div>
-            <div class="tile"><div class="lb">Memory</div><div class="val" id="sysMem">—</div><svg id="chMem" width="196" height="64"></svg></div>
+            <div class="tile"><div class="lb"><span class="metric-title">RAM</span></div><div class="val" id="sysMem">—</div><svg id="chMem" width="196" height="64"></svg></div>
           </div>
           <div class="row">
-            <div class="tile"><div class="lb">Network<span class="keys"><span><b style="background:#3987e5"></b><em id="sysRx">—</em></span><span><b style="background:#d95926"></b><em id="sysTx">—</em></span></span></div><svg id="chNet" width="316" height="104"></svg></div>
+            <div class="tile"><div class="lb"><span class="metric-title">Network</span><span class="keys"><span><b style="background:#3987e5"></b><em id="sysRx">—</em></span><span><b style="background:#d95926"></b><em id="sysTx">—</em></span></span></div><svg id="chNet" width="316" height="104"></svg></div>
             <div class="tile" id="sysProcessTile"><div class="lb">Top processes</div><div class="proc" id="sysTop"></div></div>
             <div class="tile" id="sysDiskTile" hidden>
               <div class="disk-stats" id="sysDisks"></div>
@@ -630,6 +634,7 @@
   </div>
   <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
 
+<script src="/time-motion.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let offline = 0, polling = false;
@@ -657,10 +662,31 @@ function resetLine(w) {
   return w.window_minutes === 300 ? 'Next reset ' + time : MON[d.getMonth()] + ' ' + d.getDate() + ' · ' + time;
 }
 
+function renderQuotaReset(frac, window, emphasizeTime, animate) {
+  const line = resetLine(window);
+  if (!emphasizeTime || !line) {
+    renderTimeDigits(frac, line, animate);
+    return;
+  }
+  const prefix = window.window_minutes === 300 ? 'Next reset ' : '';
+  let time = frac.querySelector('.reset-time-value');
+  if (!time) {
+    frac.textContent = '';
+    frac.appendChild(document.createTextNode(prefix));
+    time = document.createElement('time');
+    time.className = 'reset-time-value';
+    frac.appendChild(time);
+  } else if (frac.firstChild.textContent !== prefix) {
+    frac.firstChild.textContent = prefix;
+  }
+  time.dateTime = new Date(window.resets_at * 1000).toISOString();
+  renderTimeDigits(time, line.slice(prefix.length), animate);
+}
+
 function quota(box, w, used) {
   const big = box.querySelector('.big'), frac = box.querySelector('.frac');
   if (!w || w.remaining === undefined) {
-    box.className = 'u no-usage'; big.textContent = '—'; frac.textContent = '';
+    box.className = 'u no-usage'; big.textContent = '—'; renderTimeDigits(frac, '');
     return;
   }
   // used 模式下数值和告警方向都要翻过来：剩得少 = 用得多 = 危险
@@ -670,7 +696,8 @@ function quota(box, w, used) {
     : (v <= 10 ? ' crit' : v <= 25 ? ' warn' : '');
   box.className = 'u' + level;
   big.innerHTML = v + '<i>%</i>';
-  frac.textContent = resetLine(w);
+  renderQuotaReset(frac, w, !!box.closest('.page.a[data-service="codex"]'),
+                   !!box.closest('.page.active'));
 }
 
 const ICON = {
@@ -681,12 +708,11 @@ const ICON = {
 };
 
 function subline(t) {
-  const d = t.total_ms == null ? '' : ' · ' + dur(t.total_ms);
   switch (t.state) {
-    case 'Working':       return '<b>Running</b>' + d;
-    case 'NeedsApproval': return '<b>Your turn</b>' + d;
-    case 'Stopped':       return 'Stopped' + d;
-    case 'Done':          return 'Done' + d;
+    case 'Working':       return '<b>Running</b>';
+    case 'NeedsApproval': return '<b>Your turn</b>';
+    case 'Stopped':       return 'Stopped';
+    case 'Done':          return 'Done';
     default:              return 'Idle';
   }
 }
@@ -728,16 +754,17 @@ function renderJobs(page, tasks) {
         <svg class="ic" viewBox="0 0 26 26">${ICON[t.state] || ICON.idle}</svg>
         <div class="tx">
           <div class="tt" title="${esc(t.title || t.project || 'Codex')}"><div class="mv"><span>${esc(t.title || t.project || 'Codex')}</span></div></div>
-          <div class="sb"></div>
+          <div class="sb">${t.title && t.project ? esc(t.project) + ' · ' : ''}${subline(t)}<span class="task-duration"></span></div>
         </div>
       </div>`).join('') : '<div class="empty">暂无任务</div>';
     marquee(jobs);
   }
 
-  // 耗时每次都刷，但只写文本不动结构，走马灯不受影响
-  const subs = jobs.querySelectorAll('.sb');
+  const durations = jobs.querySelectorAll('.task-duration');
+  const visible = page.el.classList.contains('active');
   items.forEach((t, i) => {
-    if (subs[i]) subs[i].innerHTML = (t.title && t.project ? esc(t.project) + ' · ' : '') + subline(t);
+    if (durations[i]) renderTimeDigits(durations[i], t.total_ms == null || subline(t) === 'Idle' ?
+      '' : ' · ' + dur(t.total_ms), visible);
   });
   const rows = jobs.querySelectorAll('.j');
   items.forEach((t, i) => {
@@ -1010,8 +1037,9 @@ function renderPage(page, a) {
 // 冒号是 .cl 里的独立节点，只写 .hh/.mm，闪烁动画才不会每 2 秒被 render() 重建。
 // 以后要加秒数显示，也别往 .clock 整体写 textContent。
 function setClock(page, hh, mm) {
-  page.el.querySelector('.hh').textContent = hh;
-  page.el.querySelector('.mm').textContent = mm;
+  const visible = page.el.classList.contains('active');
+  renderTimeDigits(page.el.querySelector('.hh'), hh, visible);
+  renderTimeDigits(page.el.querySelector('.mm'), mm, visible);
 }
 
 function blinkClock() {
@@ -1287,11 +1315,11 @@ function hardwareValue(id, value, decimals) {
   $(id).textContent = value == null ? '—' : value.toFixed(decimals);
 }
 
-function applyThreshold(id, value, warningAbove, critical, criticalInclusive) {
+function applyThreshold(id, value, warning, critical, criticalInclusive, warningInclusive = false) {
   const node = $(id);
   const level = Number.isFinite(value) ?
-    ((criticalInclusive ? value >= critical : value > critical) ? 'critical' :
-      value > warningAbove ? 'warning' : null) : null;
+      ((criticalInclusive ? value >= critical : value > critical) ? 'critical' :
+        (warningInclusive ? value >= warning : value > warning) ? 'warning' : null) : null;
   if (level) node.dataset.threshold = level;
   else node.removeAttribute('data-threshold');
 }
@@ -1308,7 +1336,7 @@ function renderHardware(cpu, gpu) {
   hardwareValue('cpuClock', cpu.clock_mhz == null ? null : cpu.clock_mhz / 1000, 2);
   $('cpuClock').title = cpu.clock_estimated ? '根据 Windows 性能计数器估算的频率' : '';
   hardwareValue('cpuTemp', cpu.temp_c, 0);
-  applyThreshold('cpuTemp', cpu.temp_c, 80, 90, false);
+  applyThreshold('cpuTemp', cpu.temp_c, 70, 90, false, true);
   $('cpuTemp').title = cpu.temp_source || '系统未提供 CPU 封装温度';
   hardwareValue('cpuPower', cpu.power_w, 1);
   hardwareValue('gpuClock', gpu.clock_mhz, 0);
@@ -1413,7 +1441,7 @@ function renderDisks(disks) {
   }).join('');
   container.innerHTML = '<table class="disk-table" aria-label="物理硬盘"><colgroup>' +
     '<col style="width:40%"><col style="width:12%"><col style="width:24%"><col style="width:24%"></colgroup>' +
-    '<thead><tr><th scope="col" class="lb">硬盘</th><th scope="col">活动</th><th scope="col">读取</th>' +
+    '<thead><tr><th scope="col" class="lb"><span class="metric-title">SSD</span></th><th scope="col">活动</th><th scope="col">读取</th>' +
     '<th scope="col">写入</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 

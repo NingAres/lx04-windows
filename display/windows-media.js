@@ -32,6 +32,10 @@
   let coverKey, coverRequest, coverUrl, iconLoaded = false;
   let visibleLyrics = false, lyricKey, lyricView, lyricRequest, timedLyrics;
   let lyricTimer, lyricFrame, lyricRetry, lyricResolved;
+  let lyricClock;
+  const lyricCorrectionRate = .2;
+  const lyricHoldLag = .8;
+  const lyricSeekThreshold = 1.5;
   const defaultLyricOffset = 1;
   let lyricTrackKey, lyricSource = '', lyricOffset = defaultLyricOffset;
   let lyricChooserOpen = false, lyricCandidate = '', lyricChoices = [], activeLyricSource = '';
@@ -74,6 +78,55 @@
   function playbackPosition(row) {
     const elapsed = row.status === 'Playing' ? Math.max(0, performance.now() - updated) / 1000 : 0;
     return Math.min(row.duration, row.position + elapsed);
+  }
+
+  function lyricClockPosition(clock, now) {
+    if (clock.status !== 'Playing') return clock.position;
+    const elapsed = Math.max(0, now - clock.at) / 1000;
+    const correction = Math.sign(clock.correction) *
+      Math.min(Math.abs(clock.correction), elapsed * clock.correctionRate);
+    return Math.min(clock.duration, clock.position + (elapsed + correction));
+  }
+
+  // Keep the rendered clock continuous while absorbing ordinary SMTC/network jitter.
+  function syncLyricClock(row, now) {
+    const previous = lyricClock;
+    if (!apple(row)) {
+      if (previous) previous.interrupted = true;
+      return;
+    }
+    let position = row.position;
+    let correction = 0;
+    let pendingBackwardSeek = false;
+    if (previous && previous.id === row.id && previous.revision === row.revision &&
+        previous.status === 'Playing' && row.status === 'Playing') {
+      const elapsed = Math.max(0, now - previous.at) / 1000;
+      const expected = Math.min(row.duration, previous.sample + elapsed);
+      const deviation = row.position - expected;
+      const rendered = lyricClockPosition(previous, now);
+      const backwardSeek = !previous.interrupted && previous.pendingBackwardSeek &&
+        Math.abs(deviation) < lyricSeekThreshold;
+      const forwardSeek = !previous.interrupted && !previous.pendingBackwardSeek &&
+        deviation >= lyricSeekThreshold && row.position - rendered >= lyricSeekThreshold;
+      if (!backwardSeek && !forwardSeek) {
+        position = rendered;
+        correction = row.position - rendered;
+        pendingBackwardSeek = !previous.interrupted && previous.sample - row.position >= lyricSeekThreshold;
+      }
+    }
+    lyricClock = {id:row.id, revision:row.revision, status:row.status, duration:row.duration,
+      at:now, sample:row.position, position:position, correction:correction, pendingBackwardSeek:pendingBackwardSeek,
+      correctionRate:correction < -lyricHoldLag ? 1 : lyricCorrectionRate};
+  }
+
+  // Map a lyric-clock distance back to wall time, including where the slew ends.
+  function lyricCueDelay(clock, now, distance) {
+    if (!clock || !clock.correction) return distance;
+    const elapsed = Math.max(0, now - clock.at) / 1000;
+    const seconds = Math.max(0, Math.abs(clock.correction) / clock.correctionRate - elapsed);
+    const rate = 1 + Math.sign(clock.correction) * clock.correctionRate;
+    const adjustedDistance = seconds * rate;
+    return rate > 0 && distance <= adjustedDistance ? distance / rate : seconds + distance - adjustedDistance;
   }
 
   function paintProgress() {
@@ -344,7 +397,9 @@
     stopLyricAnimation();
     if (!timedLyrics || !current || !visibleLyrics || lyricChooserOpen ||
         document.hidden || !page.classList.contains('active')) return;
-    const playPosition = playbackPosition(current);
+    const now = performance.now();
+    const clock = lyricClock && lyricClock.id === current.id && lyricClock.revision === current.revision ? lyricClock : null;
+    const playPosition = clock ? lyricClockPosition(clock, now) : playbackPosition(current);
     const position = playPosition + lyricOffset;
     const playing = current.status === 'Playing';
     const active = timedLineAt(position);
@@ -360,9 +415,10 @@
     const nextCue = Math.min(nextScroll, nextWord);
     const delay = nextCue - position;
     const remaining = current.duration - playPosition;
-    if (delay <= 0 && remaining > 0) lyricFrame = requestAnimationFrame(paintTimedLyrics);
-    else if (delay > 0 && delay <= remaining) {
-      lyricTimer = setTimeout(paintTimedLyrics, Math.max(10, Math.ceil(1000 * delay)));
+    if (remaining > 0 && delay <= remaining) {
+      const wait = lyricCueDelay(clock, now, Math.max(0, delay));
+      if (wait > 0) lyricTimer = setTimeout(paintTimedLyrics, Math.max(10, Math.ceil(1000 * wait)));
+      else lyricFrame = requestAnimationFrame(paintTimedLyrics);
     }
   }
 
@@ -498,7 +554,7 @@
     const key = apple(current) ? mediaQuery(current) : '';
     if (lyricKey !== key) {
       lyricKey = key;
-      if (lyricTrackKey !== key) {
+      if (key && lyricTrackKey !== key) {
         lyricTrackKey = key;
         lyricSource = '';
         lyricCandidate = '';
@@ -563,6 +619,7 @@
     updated = performance.now();
     confirmAction();
     paint();
+    syncLyricClock(current, updated);
     refreshLyrics();
     paintTimedLyrics();
   };

@@ -1112,6 +1112,9 @@ function tick() {
   // Chromium 61 没有 AbortController。原来的 fetch 断网时可能一直挂起，
   // 两秒一轮会累积连接；XHR 超时让每个页面始终最多只有一个在途请求。
   xhr.open('GET', '/api/status', true);
+  if (loadedDisplayRevision && window.renderTimeDigits && window.updateWindowsMedia && window.openWindowsMediaView) {
+    xhr.setRequestHeader('X-LX04-Display-Revision', loadedDisplayRevision);
+  }
   xhr.timeout = 5000;
   function failed() {
     polling = false;

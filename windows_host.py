@@ -8,6 +8,7 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -36,6 +37,7 @@ from windows_voice_history import VoiceHistory
 
 ROOT = Path(__file__).resolve().parent
 DISPLAY_DIR = ROOT / "display"
+DISPLAY_SCRIPTS = ("windows-panel.js", "time-motion.js", "windows-media.js")
 DISPLAY_REVISION_FILES = ("index.html", "windows-panel.html", "windows-panel.js", "time-motion.js",
                           "windows-media.html", "windows-media.js")
 PORT = 8477
@@ -802,10 +804,12 @@ device_connection_lock = threading.Lock()
 device_last_seen = None
 device_last_data_at = None
 device_transport = None
+device_display_revision = None
 
 
-def record_device_connection(transport, *, data=False):
-    global device_last_seen, device_last_data_at, device_transport
+def record_device_connection(transport, *, data=False, revision=None):
+    """Record the paired display's activity and the revision it actually loaded."""
+    global device_last_seen, device_last_data_at, device_transport, device_display_revision
     if not transport:
         return
     with device_connection_lock:
@@ -813,6 +817,7 @@ def record_device_connection(transport, *, data=False):
         device_transport = transport
         if data:
             device_last_data_at = time.time()
+            device_display_revision = revision if revision and re.fullmatch(r"[0-9a-f.\-]{1,240}", revision) else None
 
 
 def device_connection_snapshot():
@@ -820,7 +825,8 @@ def device_connection_snapshot():
         online = (device_last_seen is not None
                   and time.monotonic() - device_last_seen <= DEVICE_ONLINE_SECONDS)
         return {"online": online, "transport": device_transport if online else None,
-                "last_data_at": device_last_data_at}
+                "last_data_at": device_last_data_at,
+                "display_revision": device_display_revision if online else None}
 
 
 def display_revision():
@@ -920,7 +926,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "settings": {"pages": [{"id": "codex", "enabled": True}, {"id": "sys", "enabled": True}],
                              "idle_photo": False, "follow_working": False, "follow_urgent": False},
             })
-            record_device_connection(self.lx04_transport(), data=True)
+            record_device_connection(self.lx04_transport(), data=True,
+                                     revision=self.headers.get("X-LX04-Display-Revision"))
             return
         if route == "/api/media/cover":
             params = parse_qs(urlsplit(self.path).query)
@@ -955,9 +962,11 @@ class Handler(SimpleHTTPRequestHandler):
             html = html.replace('>Top processes<', '>CPU 占用最高的进程<')
             html = html.replace("<!-- windows-media -->", player, 1)
             html = html.replace("</body>", '<script src="/windows-media.js"></script>\n' + panel + "\n</body>")
+            for script in DISPLAY_SCRIPTS:
+                html = html.replace(f'src="/{script}"', f'src="/{script}?v={revision}"')
             return self.send_data(html.encode("utf-8"), "text/html; charset=utf-8")
-        if route == "/windows-panel.js":
-            return self.send_data((DISPLAY_DIR / "windows-panel.js").read_bytes(), "text/javascript; charset=utf-8")
+        if route[1:] in DISPLAY_SCRIPTS:
+            return self.send_data((DISPLAY_DIR / route[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if route == "/favicon.ico" or route.startswith("/icons/"):
             return self.send_data(b"", "image/x-icon", 204)
         return super().do_GET()

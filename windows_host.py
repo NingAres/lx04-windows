@@ -1058,7 +1058,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(400)
         else:
             target = {key: body.get(key) for key in ("id", "revision")}
-            if action not in MEDIA_ACTIONS or not all(isinstance(value, str) for value in target.values()):
+            if not all(isinstance(value, str) for value in target.values()):
+                return self.send_error(400)
+            if action == "seek":
+                position = body.get("position")
+                if type(position) not in (int, float) or not 0 <= position <= 86400:
+                    return self.send_error(400)
+                target["position"] = position
+            elif action not in MEDIA_ACTIONS:
                 return self.send_error(400)
             result = media.request(action, **target)
         if not result.get("ok"):

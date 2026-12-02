@@ -7,6 +7,7 @@
   const coverImage = page.querySelector('.media-cover');
   const backdrop = page.querySelector('.media-backdrop img');
   const progress = page.querySelector('.media-line span');
+  const seek = page.querySelector('.media-seek');
   const times = page.querySelectorAll('.media-timing span');
   const state = page.querySelector('.media-state');
   const toggle = page.querySelector('.media-source-toggle');
@@ -14,6 +15,7 @@
   const sources = page.querySelector('.media-sources');
   const lyrics = page.querySelector('.media-lyrics');
   const lines = page.querySelector('.media-lines');
+  const lyricReturn = page.querySelector('.media-lyric-return');
   const lyricsStatus = page.querySelector('.media-lyrics-status');
   const lyricChooser = page.querySelector('.media-lyric-chooser');
   const lyricCatalog = page.querySelector('.media-lyric-catalog');
@@ -28,10 +30,13 @@
   const controls = Array.from(page.querySelectorAll('.media-controls button'));
   const tabs = Array.from(page.querySelectorAll('[data-media-view]'));
   let sessions = [], selected, current, updated = 0, sourceKey, pending;
+  let seekDraft;
   let offline = false, message = '';
   let coverKey, coverRequest, coverUrl, iconLoaded = false;
   let visibleLyrics = false, lyricKey, lyricView, lyricRequest, timedLyrics;
   let lyricTimer, lyricFrame, lyricRetry, lyricResolved;
+  let lyricBrowseCenter = null, lyricResumeTimer, lyricDrag, displayedLyricCenter = 0;
+  const lyricLineHeight = 55;
   let lyricClock;
   const lyricCorrectionRate = .2;
   const lyricHoldLag = .8;
@@ -131,7 +136,14 @@
 
   function paintProgress() {
     const duration = current && current.duration;
-    const position = duration && playbackPosition(current);
+    const key = current && mediaQuery(current);
+    if (seekDraft && seekDraft.key !== key) seekDraft = null;
+    const pendingSeek = pending && pending.action === 'seek' && pending.key === key;
+    const position = duration && (seekDraft ? seekDraft.position : pendingSeek ? pending.target : playbackPosition(current));
+    seek.disabled = !duration || !current.actions.seek || !!pending;
+    if (Number(seek.max) !== (duration || 1)) seek.max = duration || 1;
+    if (!seekDraft) seek.value = position || 0;
+    seek.setAttribute('aria-valuetext', duration ? clock(position) + ' / ' + clock(duration) : '');
     progress.style.transform = 'scaleX(' + (duration ? position / duration : 0) + ')';
     putText(times[0], duration ? clock(position) : '–:––');
     putText(times[1], duration ? clock(duration) : '–:––');
@@ -237,6 +249,17 @@
     const job = pending;
     if (!job || !job.accepted || job.cooldown) return;
     const row = sessions.find(function (item) { return item.id === job.id; });
+    if (job.action === 'seek') {
+      if (!row || row.revision !== job.revision) finish(job);
+      else if (updated >= job.acceptedAt) {
+        const elapsed = row.status === 'Playing' ? Math.max(0, updated - job.acceptedAt) / 1000 : 0;
+        if (row.position >= job.target - 1 && row.position <= job.target + elapsed + 1) {
+          lyricClock = null;
+          finish(job);
+        }
+      }
+      return;
+    }
     const confirmed = !row || row.revision !== job.revision ||
       (job.action === 'play' && row.status === 'Playing') ||
       (job.action === 'pause' && row.status !== 'Playing') ||
@@ -252,11 +275,37 @@
 
   function positionLyric(element, offset, active) {
     const distance = Math.abs(offset);
-    element.style.transform = 'translate3d(0,' + 55 * offset + 'px,0) scale(' + (offset === 0 ? 1 : .83) + ')';
-    element.style.opacity = distance > 2 ? '0' : active ? '1' : distance === 2 ? '.38' : '.63';
+    const scale = 1 - .17 * Math.min(1, distance);
+    element.style.transform = 'translate3d(0,' + lyricLineHeight * offset + 'px,0) scale(' + scale + ')';
+    const opacity = active ? 1 : distance <= 1 ? .63 : .63 - .25 * (distance - 1);
+    element.style.opacity = distance > 2 ? String(Math.max(0, opacity * (3 - distance))) : String(opacity);
+  }
+
+  function resetLyricBrowse() {
+    clearTimeout(lyricResumeTimer);
+    lyricBrowseCenter = null;
+    lyricDrag = null;
+    lines.classList.remove('lyric-dragging');
+    lyricReturn.hidden = true;
+  }
+
+  function browseLyrics(center) {
+    lyricBrowseCenter = Math.min(timedLyrics.length - 1, Math.max(0, center));
+    lyricReturn.hidden = false;
+    paintTimedLyrics();
+  }
+
+  function scheduleLyricFollow() {
+    clearTimeout(lyricResumeTimer);
+    lyricResumeTimer = setTimeout(function () {
+      resetLyricBrowse();
+      paintTimedLyrics();
+    }, 6500);
   }
 
   function clearLyrics(status) {
+    resetLyricBrowse();
+    displayedLyricCenter = 0;
     lyricsStatus.hidden = false;
     putText(lyricsStatus, status || '此曲目没有可用的滚动歌词');
     lyricView = undefined;
@@ -292,9 +341,10 @@
     const key = [first, center, active].join(':');
     if (lyricView === key) return;
     lyricView = key;
+    displayedLyricCenter = center;
     lyricsStatus.hidden = true;
     const visible = new Set();
-    timedLyrics.slice(first, center + 4).forEach(function (row, index) {
+    timedLyrics.slice(first, Math.round(center) + 4).forEach(function (row, index) {
       const id = first + index;
       if (Math.abs(id - center) > 3 || !row[1]) return;
       visible.add(id);
@@ -313,7 +363,8 @@
       element.classList.toggle('is-current', id === active);
       if (!visible.has(id)) {
         lyricNodes.delete(id);
-        setTimeout(function () { element.remove(); }, 440);
+        if (lyricDrag && lyricDrag.vertical) element.remove();
+        else setTimeout(function () { element.remove(); }, 440);
       }
     });
   }
@@ -404,14 +455,16 @@
     const playing = current.status === 'Playing';
     const active = timedLineAt(position);
     // Give the row movement a head start while the highlight stays on the lyric clock.
-    const center = Math.max(0, playing && active >= 0 ? timedLineAt(position + lyricScrollLead) : active);
-    const start = Math.max(0, center - 3);
+    const following = lyricBrowseCenter === null;
+    const center = following ? Math.max(0, playing && active >= 0 ? timedLineAt(position + lyricScrollLead) : active) :
+      lyricBrowseCenter;
+    const start = Math.max(0, Math.round(center) - 3);
     showLyrics(start, center, active);
     const nextWord = paintLyricWords(active, position);
     if (!playing) return;
     const nextRow = timedLyrics[active + 1];
     const nextHighlight = nextRow ? nextRow[0] : Infinity;
-    const nextScroll = active >= 0 && center === active ? nextHighlight - lyricScrollLead : nextHighlight;
+    const nextScroll = following && active >= 0 && center === active ? nextHighlight - lyricScrollLead : nextHighlight;
     const nextCue = Math.min(nextScroll, nextWord);
     const delay = nextCue - position;
     const remaining = current.duration - playPosition;
@@ -537,6 +590,7 @@
       toggle.setAttribute('aria-expanded', String(open));
     }
     if (open) {
+      resetLyricBrowse();
       lyricCandidate = lyricSource;
       lyricCatalog.scrollTop = 0;
       stopLyricAnimation();
@@ -634,6 +688,7 @@
     sources.hidden = id !== 'media-sources';
     player.hidden = id !== 'media';
     lyrics.hidden = id !== 'media-lyrics';
+    lyricReturn.hidden = lyrics.hidden || lyricBrowseCenter === null || lyricChooserOpen;
     renderLyricAdjustment();
     if (id === 'media-lyrics') {
       toggle.textContent = lyricChooserOpen ? '收起歌词源' : '选择歌词源';
@@ -656,6 +711,7 @@
     if (visibleLyrics) refreshLyrics();
     else {
       timedLyrics = null;
+      resetLyricBrowse();
       stopLyricAnimation();
       cancelLyricRequest();
       setLyricChooser(false);
@@ -729,35 +785,103 @@
   }, true);
   setInterval(function () { if (page.classList.contains('active') && !document.hidden) paintProgress(); }, 500);
 
+  lyricReturn.addEventListener('click', function () {
+    resetLyricBrowse();
+    paintTimedLyrics();
+  });
+  lines.addEventListener('pointerdown', function (event) {
+    if (!timedLyrics || lyricChooserOpen || !event.isPrimary || event.button !== 0) return;
+    const height = lines.getBoundingClientRect().height;
+    lyricDrag = {id:event.pointerId, x:event.clientX, y:event.clientY, center:displayedLyricCenter,
+      scale:height > 0 ? lines.offsetHeight / height : 1, vertical:false};
+  });
+  lines.addEventListener('pointermove', function (event) {
+    if (!lyricDrag || lyricDrag.id !== event.pointerId || !timedLyrics) return;
+    const x = event.clientX - lyricDrag.x;
+    const y = event.clientY - lyricDrag.y;
+    if (!lyricDrag.vertical) {
+      if (Math.abs(x) > 9 && Math.abs(x) >= Math.abs(y)) { lyricDrag = null; return; }
+      if (Math.abs(y) < 9 || Math.abs(y) <= Math.abs(x)) return;
+      lyricDrag.vertical = true;
+      clearTimeout(lyricResumeTimer);
+      lines.classList.add('lyric-dragging');
+      if (lines.setPointerCapture) lines.setPointerCapture(event.pointerId);
+    }
+    browseLyrics(lyricDrag.center - y * lyricDrag.scale / lyricLineHeight);
+  });
+  function finishLyricDrag(event) {
+    if (!lyricDrag || lyricDrag.id !== event.pointerId) return;
+    const vertical = lyricDrag.vertical;
+    lyricDrag = null;
+    if (!vertical) return;
+    lines.classList.remove('lyric-dragging');
+    if (timedLyrics && lyricBrowseCenter !== null) {
+      browseLyrics(Math.round(lyricBrowseCenter));
+      scheduleLyricFollow();
+    }
+  }
+  lines.addEventListener('pointerup', finishLyricDrag);
+  lines.addEventListener('pointercancel', finishLyricDrag);
+  lines.addEventListener('lostpointercapture', finishLyricDrag);
+  lines.addEventListener('wheel', function (event) {
+    if (!timedLyrics || lyricChooserOpen || !event.deltaY) return;
+    event.preventDefault();
+    const rows = Math.max(1, Math.round(Math.abs(event.deltaY) / lyricLineHeight));
+    browseLyrics(Math.round(displayedLyricCenter) + Math.sign(event.deltaY) * rows);
+    scheduleLyricFollow();
+  }, {passive:false});
+
+  function sendMediaAction(job) {
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/media/action', true);
+    request.timeout = 3500;
+    request.setRequestHeader('Content-Type', 'application/json');
+    request.setRequestHeader('X-LX04-Action', '1');
+    request.onloadend = function () {
+      if (pending !== job) return;
+      if (request.status !== 200) finish(job, '操作未完成，请重试');
+      else {
+        job.accepted = true;
+        job.acceptedAt = performance.now();
+        confirmAction();
+      }
+      tick();
+    };
+    pending = job;
+    job.deadline = setTimeout(function () { finish(job, 'Windows 尚未确认操作'); tick(); }, 5100);
+    message = '';
+    paint();
+    const body = {action:job.action, id:job.id, revision:job.revision};
+    if (job.action === 'seek') body.position = job.target;
+    request.send(JSON.stringify(body));
+  }
+
+  seek.addEventListener('input', function () {
+    if (!current || seek.disabled) return;
+    seekDraft = {key:mediaQuery(current), position:Number(seek.value)};
+    paintProgress();
+  });
+  seek.addEventListener('change', function () {
+    const draft = seekDraft;
+    seekDraft = null;
+    if (!draft || !current || seek.disabled || draft.key !== mediaQuery(current)) { paintProgress(); return; }
+    sendMediaAction({action:'seek', id:current.id, revision:current.revision, key:draft.key, target:draft.position});
+  });
+  seek.addEventListener('pointercancel', function () {
+    seekDraft = null;
+    paintProgress();
+  });
+
   controls.forEach(function (button) {
     button.addEventListener('click', function () {
       const action = button.dataset.action;
       if (!current || pending || !current.actions[action]) return;
-      const job = {action:action, id:current.id, revision:current.revision, position:current.position, keepUntil:Date.now() + 850};
-      const request = new XMLHttpRequest();
-      request.open('POST', '/api/media/action', true);
-      request.timeout = 3500;
-      request.setRequestHeader('Content-Type', 'application/json');
-      request.setRequestHeader('X-LX04-Action', '1');
-      request.onloadend = function () {
-        if (pending !== job) return;
-        if (request.status !== 200) {
-          finish(job, '操作未完成，请重试');
-        } else {
-          job.accepted = true;
-          confirmAction();
-        }
-        tick();
-      };
-      pending = job;
-      job.deadline = setTimeout(function () { finish(job, 'Windows 尚未确认操作'); tick(); }, 5100);
-      message = '';
       button.classList.add('media-hit');
       requestAnimationFrame(function () {
         requestAnimationFrame(function () { button.classList.remove('media-hit'); });
       });
-      paint();
-      request.send(JSON.stringify({action:action, id:job.id, revision:job.revision}));
+      sendMediaAction({action:action, id:current.id, revision:current.revision,
+        position:current.position, keepUntil:Date.now() + 850});
     });
   });
 }());

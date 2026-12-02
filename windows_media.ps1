@@ -22,6 +22,33 @@ function Read-Operation($Operation, [type] $Type) {
     return $task.Result
 }
 
+function Find-AppleWindow {
+    Get-Process -Name AppleMusic -ErrorAction SilentlyContinue |
+        Where-Object MainWindowHandle | Select-Object -First 1
+}
+
+function Set-MediaPosition($Row, [double] $Seconds) {
+    if ($Seconds -lt 0 -or $Seconds -gt $Row.Info.duration) { return $false }
+    if ($Row.NativeSeek) {
+        $ticks = [long]($Row.StartTicks + [Math]::Round($Seconds * [TimeSpan]::TicksPerSecond))
+        return Read-Operation ($Row.Session.TryChangePlaybackPositionAsync($ticks)) ([bool])
+    }
+    if (-not $Row.AppleWindow) { return $false }
+    # Apple Music for Windows exposes its scrubber through accessibility instead of SMTC.
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $root = [Windows.Automation.AutomationElement]::FromHandle($Row.AppleWindow.MainWindowHandle)
+    $byId = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::AutomationIdProperty, 'LCDScrubber')
+    $slider = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $byId)
+    $range = $null
+    if (-not $slider -or -not $slider.Current.IsEnabled -or
+        -not $slider.TryGetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern, [ref]$range)) { return $false }
+    $value = $range.Current
+    if ($value.IsReadOnly -or [Math]::Abs($value.Maximum - $value.Minimum - $Row.Info.duration) -gt 2) { return $false }
+    $range.SetValue([Math]::Min($value.Maximum, $value.Minimum + $Seconds))
+    return $true
+}
+
 function Read-Sessions {
     $current = $manager.GetCurrentSession()
     $counts = @{}
@@ -40,6 +67,8 @@ function Read-Sessions {
         }
         $duration = ($timeline.EndTime - $timeline.StartTime).TotalSeconds
         $controls = $playback.Controls
+        $appleWindow = if ($duration -gt 0 -and -not $controls.IsPlaybackPositionEnabled -and
+                          $source -like 'AppleInc.AppleMusicWin_*') { Find-AppleWindow }
         $row = @{
             id = $source + ':' + $counts[$source]; source = $source
             current = ($counts[$source] -eq 1 -and $source -ceq $current.SourceAppUserModelId)
@@ -49,11 +78,13 @@ function Read-Sessions {
             actions = @{
                 play = $controls.IsPlayEnabled; pause = $controls.IsPauseEnabled
                 previous = $controls.IsPreviousEnabled; next = $controls.IsNextEnabled
+                seek = ($duration -gt 0 -and ($controls.IsPlaybackPositionEnabled -or $appleWindow))
             }
         }
         $details = ConvertTo-Json -Compress -InputObject @($source, $media.Title, $media.Artist, $media.AlbumTitle, $duration)
         $row.revision = [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($details)))
-        [pscustomobject] @{ Info = $row; Session = $session; Thumbnail = $media.Thumbnail }
+        [pscustomobject] @{ Info = $row; Session = $session; Thumbnail = $media.Thumbnail
+            StartTicks = $timeline.StartTime.Ticks; NativeSeek = $controls.IsPlaybackPositionEnabled; AppleWindow = $appleWindow }
     }
 }
 
@@ -105,6 +136,8 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                       ($action -eq 'play' -and $row.Info.status -eq 'Playing') -or
                       ($action -eq 'pause' -and $row.Info.status -eq 'Paused')) {
                 $result = @{ ok = $true; session = $row.Info }
+            } elseif ($action -eq 'seek' -and $row.Info.actions.seek) {
+                $result = @{ ok = (Set-MediaPosition $row $request.position); session = $row.Info }
             } elseif ($row.Info.actions[$action]) {
                 $operation = switch ($action) {
                     'play' { $row.Session.TryPlayAsync() }

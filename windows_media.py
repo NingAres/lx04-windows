@@ -83,7 +83,7 @@ class WindowsMedia:
     def request(self, operation, **target):
         """Run a WinRT action or query and wake the sampler after confirmed controls."""
         result = self._playback.request(operation, **target)
-        if operation in ACTIONS and result.get("ok"):
+        if (operation in ACTIONS or operation == "seek") and result.get("ok"):
             self._refresh.set()
         return result
 

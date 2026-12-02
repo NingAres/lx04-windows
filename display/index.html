@@ -1157,6 +1157,11 @@ let drag = false, startX = 0, startY = 0, baseX = 0, axis = null, lastTouch = 0;
 function baseOf(k) { return -800 * ORDER.indexOf(k); }
 
 document.addEventListener('touchstart', function (e) {
+  if (e.target.closest('[data-lx04-horizontal-control]')) {
+    drag = false;
+    lastTouch = Date.now();
+    return;
+  }
   const t = e.changedTouches[0];
   startX = t.clientX; startY = t.clientY;
   baseX = baseOf(view); axis = null; drag = true;

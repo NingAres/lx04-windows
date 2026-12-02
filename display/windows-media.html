@@ -29,9 +29,18 @@
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .media-sub { margin-top:10px; min-height:29px; font-size:20px; color:#e3e7f0;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .media-line { height:4px; margin-top:33px; border-radius:5px; background:rgba(242,248,255,.22); overflow:hidden; }
-  .media-line span { display:block; height:100%; background:#e0eaff; transform:scaleX(0); transform-origin:left; }
-  .media-timing { display:flex; justify-content:space-between; margin-top:9px;
+  .media-line { position:relative; height:38px; margin-top:16px; }
+  .media-progress-track { position:absolute; top:17px; left:0; right:0; height:4px;
+    border-radius:5px; background:rgba(242,248,255,.22); overflow:hidden; }
+  .media-progress-track span { display:block; height:100%; background:#e0eaff; transform:scaleX(0); transform-origin:left; }
+  .media-seek { position:absolute; top:0; left:0; width:100%; height:100%; margin:0; padding:0;
+    -webkit-appearance:none; appearance:none; background:transparent; touch-action:none; cursor:pointer; }
+  .media-seek::-webkit-slider-thumb { -webkit-appearance:none; width:15px; height:15px;
+    border:2px solid #f7faff; border-radius:50%; background:#e0eaff; }
+  .media-seek:active::-webkit-slider-thumb { background:#9ebdff; }
+  .media-seek:disabled { pointer-events:none; }
+  .media-seek:disabled::-webkit-slider-thumb { opacity:0; }
+  .media-timing { display:flex; justify-content:space-between; margin-top:0;
     font-size:16px; color:#e5e9f4; font-variant-numeric:tabular-nums; }
   .media-controls { display:flex; align-items:center; justify-content:center; margin-top:25px; min-height:77px; }
   .media-controls button { width:68px; height:68px; margin:0 11px; border:0; border-radius:50%;
@@ -98,9 +107,15 @@
   @media (prefers-reduced-motion:reduce) {
     .media-lyric-chooser,.media-lyrics.choosing .media-lyric-chooser { transform:none; }
   }
-  .media-lines { position:absolute; top:0; bottom:10px; left:0; right:0; overflow:hidden; }
+  .media-lines { position:absolute; top:0; bottom:10px; left:0; right:0; overflow:hidden;
+    touch-action:none; user-select:none; }
+  .media-lines.lyric-dragging .media-lyric-line { transition:none; }
+  .media-lyrics.choosing .media-lines { pointer-events:none; }
+  .media-lyric-return { position:absolute; bottom:13px; left:50%; transform:translateX(-50%);
+    height:32px; padding:0 14px; border:1px solid rgba(203,222,250,.48); border-radius:16px;
+    background:rgba(24,32,49,.76); color:#e4eeff; font:inherit; font-size:14px; cursor:pointer; }
   .media-lyric-line { position:absolute; top:101px; left:0; right:0; height:65px; font-size:37px; line-height:65px;
-    color:#f7f9ff; font-weight:500; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    color:#f7f9ff; font-weight:500; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none;
     transition:transform 280ms cubic-bezier(.2,0,0,1), opacity 140ms ease-out; }
   .media-lyric-text { transition:color 120ms ease-out; }
   .media-lyric-line.is-current .media-lyric-text { color:rgba(247,249,255,.45); }
@@ -159,7 +174,10 @@
     <div class="media-main">
       <h1>暂无播放</h1>
       <p class="media-sub"></p>
-      <div class="media-line" aria-hidden="true"><span></span></div>
+      <div class="media-line" data-lx04-no-home-tap data-lx04-horizontal-control>
+        <div class="media-progress-track" aria-hidden="true"><span></span></div>
+        <input type="range" class="media-seek" min="0" max="1" step="0.1" value="0" aria-label="播放进度" disabled>
+      </div>
       <div class="media-timing"><span>–:––</span><span>–:––</span></div>
       <div class="media-controls" data-lx04-no-home-tap>
         <button type="button" data-action="previous" aria-label="上一首" title="上一首" disabled>
@@ -178,7 +196,7 @@
   <div class="media-sources" data-lx04-no-home-tap hidden></div>
   <div class="media-lyrics" hidden>
     <p class="media-lyrics-status">等待提供歌词</p>
-    <div class="media-lines" aria-live="off"></div>
+    <div class="media-lines" aria-live="off" data-lx04-no-home-tap></div>
     <div class="media-lyric-chooser" id="media-lyric-chooser" role="region" aria-label="可用歌词源" aria-hidden="true" data-lx04-no-home-tap>
       <div class="media-lyric-catalog">
         <div class="media-lyric-options"></div>
@@ -212,4 +230,5 @@
     <button type="button" data-media-view="media" aria-label="正在播放" aria-current="page"></button>
     <button type="button" data-media-view="media-lyrics" aria-label="歌词"></button>
   </nav>
+  <button type="button" class="media-lyric-return" data-lx04-no-home-tap hidden>回到当前歌词</button>
 </section>

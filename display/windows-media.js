@@ -32,7 +32,8 @@
   let coverKey, coverRequest, coverUrl, iconLoaded = false;
   let visibleLyrics = false, lyricKey, lyricView, lyricRequest, timedLyrics;
   let lyricTimer, lyricFrame, lyricRetry, lyricResolved;
-  let lyricTrackKey, lyricSource = '', lyricOffset = 0;
+  const defaultLyricOffset = 1;
+  let lyricTrackKey, lyricSource = '', lyricOffset = defaultLyricOffset;
   let lyricChooserOpen = false, lyricCandidate = '', lyricChoices = [], activeLyricSource = '';
   let lyricSourcesRequest, lyricSourcesRetry, lyricSourcesResolved, lyricOptionsKey;
   const lyricSourceNames = {local:'本机 LRC', kugou:'酷狗音乐', qq:'QQ 音乐',
@@ -325,7 +326,7 @@
   }
 
   function renderLyricOffset() {
-    const adjusted = lyricOffset !== 0 && apple(current) && lyricTrackKey === mediaQuery(current);
+    const adjusted = !!activeLyricSource && lyricOffset !== 0 && apple(current) && lyricTrackKey === mediaQuery(current);
     lyricOffsetStatus.hidden = !adjusted;
     const direction = lyricOffset > 0 ? '提前' : '延后';
     putText(lyricOffsetStatus, adjusted ? '歌词' + direction + ' ' + Math.abs(lyricOffset).toFixed(1) + ' 秒' : '');
@@ -502,7 +503,7 @@
         lyricSource = '';
         lyricCandidate = '';
         activeLyricSource = '';
-        lyricOffset = 0;
+        lyricOffset = defaultLyricOffset;
       }
       lyricResolved = false;
       timedLyrics = null;

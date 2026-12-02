@@ -300,7 +300,7 @@
     lyricResumeTimer = setTimeout(function () {
       resetLyricBrowse();
       paintTimedLyrics();
-    }, 6500);
+    }, 4500);
   }
 
   function clearLyrics(status) {

@@ -40,6 +40,19 @@ LX04 可以显示和控制 Windows 上正在播放的音乐或视频。媒体区
 
 Windows 后台进程通过 GSMTC 采集会话。触屏命令带会话标识和曲目版本，旧会话的命令会被拒绝，显示页随后刷新状态。播放控制、封面和备用歌词查询由 Windows 处理，音箱通过 USB 或配对局域网读状态和发送触控命令。语音控制走配对局域网。[Microsoft GSMTC](https://learn.microsoft.com/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
 
+### 接入第三方播放器
+
+- 在播放进程所属的 Windows 用户会话注册可被 GSMTC 枚举的 SMTC 会话。LX04 按系统返回的 `SourceAppUserModelId` 识别来源，通用媒体页没有播放器进程白名单。Apple Music 专属规则只用于歌词和语音。
+- 每次切歌更新 `MusicProperties.Title`、`Artist`、`AlbumTitle` 及可选封面，并提交显示属性。使用 WebView2 音频时，也可通过网页的 `navigator.mediaSession` 发布同样的信息。LX04 采集 Playing、Paused、Stopped 会话，播放页显示系统返回的标题和歌手。
+- Windows 本机查询 `GET http://127.0.0.1:8477/api/status` 的 `media` 数组，核对 `source`、`title`、`artist`、`album`、`status`、`position`、`duration` 和 `actions`。诊断时可通过 `windows_media.ps1` 的 `status` 操作绕开主机快照。该接口从主机缓存读取数据，短暂延迟一两个轮询周期属正常。
+- 音箱通过 `GET http://127.0.0.1:8478/api/device/connection` 的 `transport` 和 `display_revision` 验证连接和页面版本。要验收实际画面，在应用中连续播放两首有不同歌名、歌手的曲目，并核对状态接口和实体屏。
+
+音乐整理原版实播时，Windows 将会话列为 `msedgewebview2.exe`，返回窗口标题「音乐整理 · 列表工作台」，歌手和专辑为空。新版测试实例通过 WebView2 Media Session 发布逐曲元数据后，LX04 主机先后收到「联调测试一 / 本地测试歌手」（45 秒）和「切歌验证 / 另一位测试歌手」（52 秒）。第二首的歌名、歌手和时长已在本机播放页确认。播放页暂停和恢复有效，主机控制接口可定位到 13 秒。WebView2 发布的专辑名在本次测试中未出现在 Windows GSMTC 元数据中。
+
+多个 WebView2 播放器可以共用 `msedgewebview2.exe` 来源标识。旧版与新版测试实例同时播放时，自动模式跟随 Windows 当前会话；可在「播放来源」按曲目标题选中另一会话。联调期间音箱通过局域网在线，主机确认音箱正在请求状态且页面版本一致。实体屏画面和触控仍待现场验收。
+
+### 验证记录
+
 - **真机**。关闭 USB 转发后验证局域网播放控制。快速点两下或三下，分别发送一次命令。验证了播放页、歌词页与现有状态页的横滑切换。
 - **语音路由**。在真机注入识别文本，验证 Apple Music 的停止、开始、结束状态切换，以及 Windows 停止时的原生回退。麦克风唤醒和其他固件需在复刻设备上验收。
 - **自动切页与时间轴**。使用隔离播放样本验证状态屏自动进入播放页、手动离开时保持当前页，以及歌词跟到歌曲末段。

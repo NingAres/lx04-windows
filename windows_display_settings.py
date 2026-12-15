@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 DISPLAY_FILE = Path(os.environ["LOCALAPPDATA"]) / "LX04-Windows" / "display-settings.json"
-PAGE_IDS = ("codex", "claude", "deepseek", "sys", "media")
+PAGE_IDS = ("opencode", "codex", "claude", "deepseek", "sys", "media")
 DEFAULTS = {
     "pages": [{"id": key, "visibility": "on" if key == "sys" else "auto", "dwell": 60}
               for key in PAGE_IDS],
@@ -27,7 +27,7 @@ MODEL_REQUEST_TTL = 60
 
 
 def model_requested(provider):
-    if provider not in ("codex", "claude", "deepseek"):
+    if provider not in ("opencode", "codex", "claude", "deepseek"):
         return
     with _lock:
         if not _config["follow_working"]:
@@ -77,8 +77,13 @@ def load():
     global _config
     try:
         data = json.loads(DISPLAY_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("pages"), list) and len(data["pages"]) == len(PAGE_IDS) - 1:
-            data["pages"].append(copy.deepcopy(DEFAULTS["pages"][-1]))
+        if isinstance(data, dict) and isinstance(data.get("pages"), list):
+            pages = data["pages"]
+            ids = [p.get("id") for p in pages if isinstance(p, dict)]
+            if "media" not in ids:
+                pages.append(copy.deepcopy(DEFAULTS["pages"][-1]))
+            if "opencode" not in ids and "codex" in ids:
+                pages.insert(ids.index("codex"), copy.deepcopy(DEFAULTS["pages"][0]))
         saved = validate(data)
     except (OSError, ValueError):
         return

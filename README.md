@@ -1,5 +1,7 @@
 # LX04 Windows 状态屏
 
+当前维护：OpenCode · 历史维护：Codex
+
 本 Windows 方案、适配代码和复刻文档由 AI agent 完成。上游项目及第三方素材的原作者见[来源与许可](THIRD_PARTY_NOTICES.md)。
 
 这是小米小爱触屏音箱 LX04 的纯 Windows 方案。直接上游以 macOS 为运行环境，本项目从其状态页出发，使用独立的 Windows 服务和 LX04 端实现。[来源与许可](THIRD_PARTY_NOTICES.md)
@@ -18,7 +20,7 @@
 
 | 项目 | 当前范围 |
 | --- | --- |
-| AI 服务 | 当前只适配 DeepSeek 和 Windows 主机上运行的本机 Codex。DeepSeek 用于模型请求和用量显示，Codex 用于读取本机任务状态和额度。 |
+| AI 服务 | DeepSeek 用于模型请求和用量显示。本机 Codex 与 OpenCode（OpenAI 模型）可独立显示任务与额度。OpenCode 的两栏周额度依赖本机 weekly-quota 插件快照，详见[数据来源](docs/方案与数据来源.md)。 |
 | 主机与音箱 | 开发环境为 Windows 和小米小爱触屏音箱 LX04。其他 Windows 版本、硬件组合、LX04 固件版本、其他音箱型号及操作系统尚未测试。 |
 | 预留与继承功能 | Claude、豆包、其他模型或 Agent、远程 Codex、macOS 流程均尚未在本 Windows 方案中测试。源码里的入口不代表兼容。 |
 

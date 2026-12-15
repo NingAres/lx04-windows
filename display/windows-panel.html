@@ -75,6 +75,10 @@
   .page.a .vid,.page.a .photo,.page.a .head .mark { display:none; }
   .page.a .inner { padding-top:32px; }
   .page.a .head .id { margin-left:0; }
+  .page.a .nm.last-sync::after {
+    content:'上次同步'; margin-left:14px; font-size:16px; font-weight:400;
+    letter-spacing:normal; color:#a8b6ca; vertical-align:middle;
+  }
   .page.a .head .when { transform:translateY(12px); }
   .page.a .usage { margin-top:28px; }
   .page.a .usage>.u { width:235px; flex:none; }
@@ -171,7 +175,7 @@
 <nav id="windows-nav" aria-label="状态屏页面" hidden>
   <button type="button" data-page="codex">AI 用量</button>
   <select id="usage-model" aria-label="用量服务">
-    <option value="codex">Codex</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option>
+    <option value="codex">Codex</option><option value="opencode">OpenCode</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option>
   </select>
   <button type="button" data-page="sys">Windows 性能</button>
   <button type="button" data-page="media">正在播放</button>

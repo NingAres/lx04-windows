@@ -31,6 +31,7 @@ from bridge import claude
 from read_cpu_temperature import DEFAULT_OUTPUT as CPU_TEMPERATURE_SNAPSHOT
 from read_cpu_temperature import start_scheduled_watch
 import windows_display_settings as display_settings
+import windows_opencode
 from windows_media import ACTIONS as MEDIA_ACTIONS, WindowsMedia
 from windows_voice_history import VoiceHistory
 
@@ -713,12 +714,14 @@ def deepseek_status():
 
 
 def model_usage():
-    return {"claude": claude_usage, "claude_tasks": claude_tasks, "deepseek": deepseek_status()}
+    return {"claude": claude_usage, "claude_tasks": claude_tasks, "deepseek": deepseek_status(),
+            "opencode": windows_opencode.snapshot}
 
 
 def page_availability(codex, usage):
     deepseek = usage["deepseek"]
     return {"codex": bool(codex["usage"] or codex["tasks"]),
+            "opencode": bool(usage["opencode"]["tasks"]),
             "claude": bool(usage["claude"] or usage["claude_tasks"]),
             "deepseek": bool(deepseek.get("accounts") or deepseek["tasks"] or deepseek["last_exchange"]),
             "sys": bool(metrics), "media": bool(media.sessions())}
@@ -1196,6 +1199,7 @@ if __name__ == "__main__":
             else:
                 lan_server.lan_pairing = lan_pairing
                 threading.Thread(target=lan_server.serve_forever, daemon=True).start()
+        threading.Thread(target=windows_opencode.sample, args=(display_settings.model_requested,), daemon=True).start()
         for worker in (sample_windows, sample_cpu_hardware, sample_gpu_hardware, sample_codex,
                        sample_codex_account, sample_ai_usage, media.sample):
             threading.Thread(target=worker, daemon=True).start()

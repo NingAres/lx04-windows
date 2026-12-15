@@ -138,7 +138,7 @@
   });
   try {
     const saved = localStorage.getItem('lx04-usage-service');
-    if (['codex', 'claude', 'deepseek'].indexOf(saved) >= 0) picker.value = saved;
+    if (['codex', 'opencode', 'claude', 'deepseek'].indexOf(saved) >= 0) picker.value = saved;
   } catch (_) {}
 
   function stopMascotAction() {
@@ -190,6 +190,7 @@
   });
 
   function selectMascot(service) {
+    if (service === 'opencode') service = 'codex';
     if (page.el.dataset.service === service) return;
     stopMascotAction();
     mascotTrigger.hidden = false;
@@ -280,7 +281,7 @@
     const now = Date.now();
     [usage.primary, usage.secondary].forEach(function (quota, index) {
       const field = resetCountdowns[index];
-      const limit = index === 0 ? 3600000 : 86400000;
+      const limit = index === 0 && picker.value !== 'opencode' ? 3600000 : 86400000;
       const text = quota && quota.remaining !== undefined && Number.isFinite(quota.resets_at)
         ? formatResetCountdown(quota.resets_at * 1000 - now, limit) : '';
       if (field.textContent !== text) {
@@ -302,27 +303,34 @@
   }
 
   setInterval(function () {
-    if (latest && picker.value === 'codex' && !document.hidden && page.el.classList.contains('active')) {
-      updateResetCountdowns(latest.agents.codex);
+    if (latest && !document.hidden && page.el.classList.contains('active')) {
+      if (picker.value === 'codex') updateResetCountdowns(latest.agents.codex);
+      if (picker.value === 'opencode') updateResetCountdowns(latest.model_usage.opencode);
     }
   }, 1000);
 
   function renderUsage(data) {
     const service = picker.value;
-    if (!mascotActions[service]) return;
+    if (!mascotActions[service] && service !== 'opencode') return;
     const usage = data.model_usage || {};
+    modelName.classList.toggle('last-sync', service === 'opencode' &&
+      !!(usage.opencode && usage.opencode.usage && usage.opencode.usage.stale));
     if (lastView !== service) {
+      // OpenCode shares one weekly reset across both quotas.
+      resetCountdowns[0].parentElement.style.display = service === 'opencode' ? 'none' : '';
       modelName.textContent = picker.options[picker.selectedIndex].text;
       selectMascot(service);
       page.key = undefined;
       lastView = service;
     }
-    if (service === 'codex') {
-      windowLabel(tiles[0], '5 小时剩余');
-      windowLabel(tiles[1], '本周剩余');
+    if (service === 'codex' || service === 'opencode') {
+      const open = service === 'opencode';
+      const agent = open ? usage.opencode || {} : data.agents.codex;
+      windowLabel(tiles[0], open ? 'OpenCode 可用' : '5 小时剩余');
+      windowLabel(tiles[1], open ? '账号本周剩余' : '本周剩余');
       showSource('', []);
-      renderPage(page, data.agents.codex);
-      updateResetCountdowns(data.agents.codex);
+      renderPage(page, agent);
+      updateResetCountdowns(agent);
       return;
     }
     if (service === 'claude') {
@@ -489,7 +497,8 @@
         deepseek.local_cost_cny, deepseek.unpriced_requests, deepseek.last_exchange,
         tasks.map(taskState)]);
     }
-    const windows = (id === 'codex' ? codex.usage : usage.claude) || {};
+    const windows = (id === 'opencode' ? (usage.opencode || {}).usage :
+      id === 'codex' ? codex.usage : usage.claude) || {};
     const limits = ['primary', 'secondary'].map(function (key) {
       const window = windows[key];
       return window && [window.remaining, window.resets_at, window.window_minutes];
@@ -585,7 +594,8 @@
       } else if (!valid(screenPage)) goTo(pages[0].id);
     }
     if (!enabledPages.length) return true;
-    const tasks = {codex:codex.tasks || [], claude:usage.claude_tasks || [], deepseek:deepseek.tasks || []};
+    const tasks = {codex:codex.tasks || [], opencode:(usage.opencode || {}).tasks || [],
+      claude:usage.claude_tasks || [], deepseek:deepseek.tasks || []};
     const taskPage = newestWorkingPage(tasks);
     const focus = config.focus;
     const newFocus = focus && focus.token !== focusToken;

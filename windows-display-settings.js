@@ -6,7 +6,7 @@
   const save = el('display-save'), result = el('display-result'), focusResult = el('focus-result');
   const connection = el('device-connection'), connectionState = el('device-connection-state');
   const lastData = el('device-last-data');
-  const names = {codex:'Codex',claude:'Claude',deepseek:'DeepSeek',sys:'Windows 性能',media:'正在播放'};
+  const names = {opencode:'OpenCode',codex:'Codex',claude:'Claude',deepseek:'DeepSeek',sys:'Windows 性能',media:'正在播放'};
   const statusOrigin = 'http://127.0.0.1:8477';
   let draft, remoteKey, saving = false, focusing = false;
   let legacy, legacyAvailability = {sys:true};
